@@ -35,7 +35,12 @@ def plan(s: dict, info: M.Info | None) -> dict:
             dur = min(dur, s["media"]["trim_duration"])
         fps = s["export"]["fps"] or info.fps or 24
     fps = float(min(max(fps, 1), 60))
+    target = s["export"]["duration"]
+    if target:
+        dur = target
     frames = max(1, int(round(dur * fps)))
+    if target:
+        fps = frames / target
     return {"start": start, "duration": frames / fps, "fps": fps, "frames": frames}
 
 
@@ -43,7 +48,11 @@ def render_still(s: dict, path: str | None, t: float) -> np.ndarray:
     frame = None
     if path:
         info = M.probe(path)
-        tt = t + (s["media"]["trim_start"] if info.kind == "video" else 0)
+        tt = t
+        if info.kind == "video":
+            tt += plan(s, info)["start"]
+            if s["export"]["duration"] and info.duration:
+                tt %= info.duration
         frame = M.frame_at(path, tt)
     detection_frame = frame
     if (path and info.kind == "video" and s["media"]["border_enabled"]
@@ -59,7 +68,8 @@ def export_png(s: dict, path: str | None, out: Path) -> Path:
 
 
 def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float], None] | None = None,
-               cancel: threading.Event | None = None, half: bool = False) -> Path:
+               cancel: threading.Event | None = None, half: bool = False, music: Path | None = None,
+               check_visual: Callable[[Path], None] | None = None) -> Path:
     info = M.probe(path) if path else None
     pl = plan(s, info)
     if path and s["media"]["border_enabled"] and s["media"]["border_auto_skip"]:
@@ -87,11 +97,14 @@ def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float],
         else:
             last = None
             n = 0
-            for fr in M.iter_frames(path, pl["start"], pl["duration"], pl["fps"]):
+            loop = bool(s["export"]["duration"]) and pl["start"] + pl["duration"] > info.duration
+            for fr in M.iter_frames(path, pl["start"], pl["duration"], pl["fps"], loop=loop):
                 last = fr
                 n += 1
                 yield fr
-            while n < pl["frames"] and last is not None:  # pad a short decode with the last frame
+            if last is None:
+                raise M.MediaError("Could not decode the selected video")
+            while n < pl["frames"]:  # pad a short decode with the last frame
                 n += 1
                 yield last
 
@@ -122,20 +135,39 @@ def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float],
         tmp.unlink(missing_ok=True)
         raise
 
-    use_audio = (info is not None and info.kind == "video" and info.has_audio
-                 and s["media"]["keep_audio"] and not half)
-    if use_audio:
-        mux = [M.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(tmp),
-               "-ss", f"{pl['start']:.4f}", "-t", f"{pl['duration']:.4f}", "-i", str(path),
-               "-map", "0:v:0", "-map", "1:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-               "-shortest", "-movflags", "+faststart", str(out)]
-        res = subprocess.run(mux, capture_output=True, timeout=600, **M._hidden())
-        if res.returncode == 0:
-            tmp.unlink(missing_ok=True)
+    use_source = info and info.has_audio and s["music"]["mode"] == "source"
+    audio = music or (path if use_source else None)
+    try:
+        if check_visual:
+            check_visual(tmp)
+        if audio:
+            mux = [M.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(tmp)]
+            if music:
+                mux += ["-protocol_whitelist", "file,pipe", "-f", M.AUDIO_FORMATS[music.suffix.lower()]]
+            else:
+                if s["export"]["duration"] and pl["start"] + pl["duration"] > info.duration:
+                    mux += ["-stream_loop", "-1"]
+                mux += ["-ss", str(pl["start"])]
+            mux += ["-i", str(audio), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]
+            # Remove leading silence only. Preserve rests, and pad short songs through the last frame.
+            filters = ("silenceremove=start_periods=1:start_duration=0.015:start_threshold=-55dB,"
+                       if music else "") + "apad"
+            staged = tmp.with_suffix(".mux.mp4")
+            try:
+                mux += ["-af", filters, "-t", str(pl["duration"]), "-c:a", "aac", "-b:a", "192k",
+                        "-movflags", "+faststart", str(staged)]
+                res = subprocess.run(mux, capture_output=True, timeout=600, **M._hidden())
+                if res.returncode:
+                    raise RuntimeError("Audio export failed: " + res.stderr.decode(errors="replace")[-400:])
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                os.replace(staged, out)
+            finally:
+                staged.unlink(missing_ok=True)
         else:
             os.replace(tmp, out)
-    else:
-        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
     if progress:
         progress(1.0)
     return out

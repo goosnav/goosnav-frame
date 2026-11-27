@@ -13,18 +13,20 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import batch as B, library as L
 from .core import export as X
 from .core import fonts
 from .core import media as M
 from .core import settings as S
 
-ID_RE = re.compile(r"^(up|lib)-[a-f0-9]{8,40}$")
+ID_RE = re.compile(r"^(?:(?:up|lib)-[a-f0-9]{8,40}|model-[a-z0-9-]{1,80})$")
 EXPORT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.(mp4|png)$")
 PRIMARY_COLORS = ("#ff0000", "#009b24", "#0000ff", "#40e0d0", "#ff8000")
 
@@ -67,6 +69,17 @@ def normalize_workspace(raw: dict, previous: dict | None = None, local: bool = T
                     saved[key] = value
                 elif key == "source" and value in ("folder", "uploads") and (local or value == "uploads"):
                     saved[key] = value
+        if batch.get("quantityMode") in ("once", "count"):
+            saved["quantityMode"] = batch["quantityMode"]
+        if "postCount" in batch:
+            try:
+                saved["postCount"] = str(max(1, min(10000, int(batch["postCount"]))))
+            except (TypeError, ValueError):
+                pass
+        if isinstance(batch.get("captionUploads"), list):
+            saved["captionUploads"] = [x for x in batch["captionUploads"][:100] if isinstance(x, dict)
+                and re.fullmatch(r"text-[a-f0-9]{16}", str(x.get("id", "")))
+                and isinstance(x.get("name"), str)]
         if local:
             for key in ("batchFolder", "batchOutput", "captionFile", "destination"):
                 if key in batch and isinstance(batch[key], str):
@@ -76,7 +89,7 @@ def normalize_workspace(raw: dict, previous: dict | None = None, local: bool = T
                 {"id": item["id"], "name": str(item.get("name", ""))[:200]}
                 for item in batch["uploads"][:500] if isinstance(item, dict)
                 and isinstance(item.get("id"), str) and ID_RE.fullmatch(item["id"])
-                and item["id"].startswith("up-")
+                and (item["id"].startswith("up-") or item["id"] in L.PRODUCTS)
             ]
     return out
 
@@ -108,9 +121,10 @@ class App:
         self.config_dir = config_dir
         self.uploads = data_dir / "uploads"
         self.exports = data_dir / "exports"
+        self.resources = data_dir / "resources"
         self.thumbs = data_dir / "thumbs"
         self.font_dir = data_dir / "fonts"
-        for d in (self.uploads, self.exports, self.thumbs, self.font_dir, config_dir):
+        for d in (self.uploads, self.exports, self.thumbs, self.font_dir, self.resources, config_dir):
             d.mkdir(parents=True, exist_ok=True)
         fonts.set_user_dir(self.font_dir)
         self.config_path = config_dir / "config.json"
@@ -191,6 +205,8 @@ class App:
             return None
         if not ID_RE.match(media_id):
             raise ServiceError(400, "BAD_MEDIA", "Unknown media id")
+        if media_id in L.PRODUCTS:
+            return L.PRODUCTS[media_id]
         if media_id.startswith("up-"):
             hits = [h for h in self.uploads.glob(media_id + ".*") if h.suffix.lower() in M.MEDIA_EXT]
             if hits:
@@ -232,6 +248,10 @@ class App:
                 item = self._item(mid, p, "folder")
                 if item:
                     items.append(item)
+        for mid in L.product_ids():
+            path = L.PRODUCTS[mid]
+            items.append({"id": mid, "source": "product", "name": L.product_name(path),
+                          "folder": "", "mtime": path.stat().st_mtime, "info": L.PRODUCT_INFO[path.stem]})
         return items
 
     def inspect_folder(self, folder: str) -> dict:
@@ -279,6 +299,77 @@ class App:
             raise ServiceError(415, "UNREADABLE", "That file could not be read as an image or video")
         return item
 
+    def save_resource(self, kind, name, stream, length):
+        ext = Path(name).suffix.lower()
+        audio = kind == "audio"
+        limit = 256 * 1024**2 if audio else 4 * 1024**2
+        if not 0 < length <= limit:
+            raise ServiceError(413, "BAD_SIZE", f"Choose a file under {limit // 1024**2} MB")
+        if ext not in (M.AUDIO_FORMATS if audio else {".txt"}):
+            raise ServiceError(415, "BAD_TYPE", "Choose an audio file" if audio else "Choose a .txt file")
+        name = Path(name).name[:180]
+        part = self.resources / (uuid.uuid4().hex + ".part")
+        digest = hashlib.sha256(name.encode("utf-8"))
+        try:
+            with part.open("wb") as f:
+                remaining = length
+                while remaining:
+                    chunk = stream.read(min(1 << 20, remaining))
+                    if not chunk:
+                        raise ServiceError(400, "SHORT_UPLOAD", "Upload interrupted")
+                    f.write(chunk)
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+            rid = ("audio-" if audio else "text-") + digest.hexdigest()[:16]
+            dest = self.resources / (rid + ext)
+            if dest.is_file():
+                return {"id": rid, "name": name}
+            if audio:
+                cmd = [M.ffmpeg(), "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
+                       "-f", M.AUDIO_FORMATS[ext], "-i", str(part), "-map",
+                       "0:a:0", "-t", "0.2", "-f", "null", "-"]
+                if subprocess.run(cmd, capture_output=True, timeout=30, **M._hidden()).returncode:
+                    raise ServiceError(415, "BAD_AUDIO", "Could not decode that audio file")
+            else:
+                try:
+                    B.read_captions([part], False)
+                except ValueError as exc:
+                    raise ServiceError(400, "BAD_CAPTIONS", str(exc)) from exc
+            meta = part.with_suffix(".label")
+            try:
+                meta.write_text(name, encoding="utf-8")
+                os.replace(meta, dest.with_suffix(".name"))
+                os.replace(part, dest)
+            finally:
+                meta.unlink(missing_ok=True)
+        finally:
+            part.unlink(missing_ok=True)
+        return {"id": rid, "name": name}
+
+    def tracks(self):
+        tracks = dict(L.MUSIC)
+        for path in self.resources.glob("audio-*"):
+            if path.suffix.lower() in M.AUDIO_FORMATS:
+                tracks[path.stem] = path
+        return tracks
+
+    def track_list(self):
+        return [{"id": key, "name": (path.stem if key in L.MUSIC else
+                 path.with_suffix(".name").read_text(encoding="utf-8"))} for key, path in self.tracks().items()]
+
+    def soundtrack(self, settings, rng):
+        mode = settings["music"]["mode"]
+        if mode == "random":
+            if not L.MUSIC:
+                raise ServiceError(400, "NO_TRACKS", "The soundtrack library is empty")
+            return rng.choice(list(L.MUSIC.values()))
+        if mode == "track":
+            track = self.tracks().get(settings["music"]["track"])
+            if track is None:
+                raise ServiceError(400, "NO_TRACK", "Choose a soundtrack")
+            return track
+        return None
+
     def delete_upload(self, mid: str) -> None:
         if not ID_RE.match(mid) or not mid.startswith("up-"):
             raise ServiceError(400, "BAD_MEDIA", "Only uploads can be deleted")
@@ -289,6 +380,8 @@ class App:
 
     def thumb(self, mid: str) -> Path:
         p = self.resolve(mid)
+        if mid in L.PRODUCTS:
+            return p.with_suffix(".jpg")
         out = self.thumbs / f"{mid}.{int(p.stat().st_mtime)}.jpg"
         if not out.exists():
             M.thumbnail(p, out)
@@ -380,6 +473,7 @@ class App:
         fmt = "mp4" if quick else s["export"]["format"]
         if fmt == "auto":
             fmt = "mp4" if path and M.probe(path).kind == "video" else "png"
+        music = self.soundtrack(s, random) if fmt == "mp4" else None
         name = export_name(s["title"]["text"], fmt)
         job = Job(id=secrets.token_hex(8), kind="preview" if quick else "export", name=name)
         self.jobs[job.id] = job
@@ -399,7 +493,7 @@ class App:
                         X.export_png(s, str(path) if path else None, out)
                     else:
                         X.export_mp4(s, str(path) if path else None, out,
-                                     progress=lambda f: setattr(job, "progress", f), cancel=job.cancel, half=quick)
+                                     progress=lambda f: setattr(job, "progress", f), cancel=job.cancel, half=quick, music=music)
                     job.output = name
                     job.progress = 1.0
                     job.state = "done"
@@ -417,93 +511,129 @@ class App:
         return job
 
     def start_batch(self, settings: dict, folder: str, output: str = "",
-                    caption_mode: str = "fixed", caption_file: str = "", media_ids: list | None = None) -> Job:
+                    caption_mode: str = "fixed", caption_file: str = "", media_ids: list | None = None,
+                    *, count=None, caption_files=None, caption_ids=(), paths=None, seed=None) -> Job:
         jid = secrets.token_hex(8)
         folder_name = f"goosnav_frame_{datetime.now():%Y-%m-%d_%H-%M-%S-%f}"
-        if media_ids is not None:
-            if not isinstance(media_ids, list) or not 1 <= len(media_ids) <= 500:
-                raise ServiceError(400, "BAD_BATCH", "Select 1–500 files")
-            if any(not isinstance(mid, str) or not mid.startswith("up-") for mid in media_ids):
-                raise ServiceError(400, "BAD_BATCH", "Select uploaded files")
-            files = [self.resolve(mid) for mid in dict.fromkeys(media_ids)]
-            parent = Path(output).expanduser().resolve() if output.strip() else self.exports
-            destination = parent / folder_name
-        else:
-            source = Path(folder).expanduser().resolve() if folder.strip() else None
-            if source is None or not source.is_dir():
+        files = []
+        parent = self.exports
+        if folder.strip():
+            source = Path(folder).expanduser().resolve()
+            if not source.is_dir():
                 raise ServiceError(400, "BAD_FOLDER", "Enter an existing source folder")
-            parent = Path(output).expanduser().resolve() if output.strip() else source
-            destination = parent / folder_name
+            parent = source
             files = sorted(p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")
                            and p.suffix.lower() in M.MEDIA_EXT)
+        if media_ids is not None:
+            if not isinstance(media_ids, list) or len(media_ids) > 500 or (not media_ids and not files and not paths):
+                raise ServiceError(400, "BAD_BATCH", "Select 1–500 files or products")
+            if any(not isinstance(mid, str) or not (mid.startswith("up-") or mid in L.PRODUCTS) for mid in media_ids):
+                raise ServiceError(400, "BAD_BATCH", "Select uploaded files or products")
+            files.extend(self.resolve(mid) for mid in media_ids)
+        files = list(dict.fromkeys([*files, *(paths or [])]))
         if not files:
-            raise ServiceError(400, "EMPTY_FOLDER", "No supported images or videos in that folder")
-        captions = []
+            raise ServiceError(400, "EMPTY_FOLDER", "Select products or a folder containing images or videos")
+        destination = (Path(output).expanduser().resolve() if output.strip() else parent) / folder_name
         if caption_mode not in ("fixed", "random"):
             raise ServiceError(400, "BAD_CAPTIONS", "Choose fixed or random captions")
-        if caption_mode == "random":
-            try:
-                captions = [line.strip() for line in Path(caption_file or DEFAULT_CAPTIONS).expanduser()
-                            .read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-            except (OSError, UnicodeError) as exc:
-                raise ServiceError(400, "BAD_CAPTIONS", f"Could not read caption file: {exc}") from exc
-            if not captions or any(len(line) > 400 for line in captions):
-                raise ServiceError(400, "BAD_CAPTIONS", "Use nonblank captions of at most 400 characters per line")
         s = S.normalize(settings)
-        job = Job(id=jid, kind="batch", name="Folder batch",
-                  total=len(files), destination=str(destination))
+        rng = random if seed is None else random.Random(seed)
+        captions = [s["title"]["text"]]
+        try:
+            if caption_mode == "random":
+                if caption_files is not None and (not isinstance(caption_files, list) or
+                        any(not isinstance(p, str) for p in caption_files)):
+                    raise ValueError("Choose caption text files")
+                sources = [Path(p).expanduser() for p in (caption_files or []) if p]
+                if caption_file:
+                    sources.append(Path(caption_file).expanduser())
+                if not isinstance(caption_ids, (list, tuple)) or len(caption_ids) > 100:
+                    raise ValueError("Choose up to 100 caption files")
+                for cid in caption_ids:
+                    if not isinstance(cid, str) or not re.fullmatch(r"text-[a-f0-9]{16}", cid):
+                        raise ValueError("Unknown caption file")
+                    sources.append(self.resources / (cid + ".txt"))
+                captions = B.read_captions(sources or [DEFAULT_CAPTIONS], s["title"]["uppercase"])
+            def still_pixels(path):
+                if path.suffix.lower() in M.IMAGE_EXT:
+                    return M.load_image(path)
+                if s["export"]["format"] == "png":
+                    info = M.probe(path)
+                    t = X.plan(s, info)["start"] + s["export"]["time"]
+                    if s["export"]["duration"] and info.duration:
+                        t %= info.duration
+                    return M.frame_at(path, t)
+                return None
+
+            posts = B.plan_posts(files, captions, count, rng, s["title"]["visible"], still_pixels)
+        except (ValueError, OSError, M.MediaError) as exc:
+            raise ServiceError(400, "BAD_BATCH", str(exc)) from exc
+        if s["export"]["format"] != "png" and s["music"]["mode"] == "track" and (
+                s["export"]["format"] == "mp4" or any(p.suffix.lower() in M.VIDEO_EXT for p in files)):
+            self.soundtrack(s, rng)
+        job = Job(id=jid, kind="batch", name="Batch export", total=len(posts), destination=str(destination))
         self.jobs[job.id] = job
 
-        def run():
-            with self.queue_lock:
-                try:
+        threading.Thread(target=self._run_batch, args=(job, posts, captions, s, rng),
+                         daemon=True, name="batch-" + job.id).start()
+        return job
+
+    def _export_post(self, job, path, caption, captions, settings, rng, seen, progress):
+        item = copy.deepcopy(settings)
+        fmt = item["export"]["format"]
+        if fmt == "auto":
+            fmt = "png" if M.probe(path).kind == "image" else "mp4"
+        music = self.soundtrack(item, rng) if fmt == "mp4" else None
+        for title, color in B.looks(caption, captions, item, PRIMARY_COLORS, rng):
+            if job.cancel.is_set():
+                raise X.Cancelled()
+            item["title"]["text"], item["media"]["border_color"] = title, color
+            out = Path(job.destination) / export_name(title, fmt)
+            try:
+                B.render_unique(item, path, out, music, seen, job.cancel, progress)
+            except B.DuplicateVisual:
+                continue
+            return {"source": str(path), "caption": title, "music": str(music) if music else None,
+                    "border_color": color if item["media"]["border_enabled"] else None,
+                    "output": str(out), "download": f"/api/jobs/{job.id}/files/{out.name}", "error": ""}
+        raise B.DuplicateVisual("This ad matches another export. Add captions or change the source.")
+
+    def _run_batch(self, job, posts, captions, settings, rng):
+        seen = set()
+        destination = Path(job.destination)
+        with self.queue_lock:
+            try:
+                if job.cancel.is_set():
+                    raise X.Cancelled()
+                destination.mkdir(parents=True, exist_ok=False)
+                job.state = "running"
+                for i, (path, caption) in enumerate(posts):
                     if job.cancel.is_set():
                         raise X.Cancelled()
-                    destination.mkdir(parents=True, exist_ok=True)
-                    job.state = "running"
-                    for i, path in enumerate(files):
-                        if job.cancel.is_set():
-                            raise X.Cancelled()
-                        item = copy.deepcopy(s)
-                        if captions:
-                            item["title"]["text"] = random.choice(captions)
-                        if item["media"]["border_enabled"] and item["media"]["border_random"]:
-                            item["media"]["border_color"] = random.choice(PRIMARY_COLORS)
-                        caption = item["title"]["text"]
-                        out = None
-                        try:
-                            info = M.probe(path)
-                            fmt = "png" if info.kind == "image" else "mp4"
-                            out = destination / export_name(caption, fmt)
-                            if fmt == "png":
-                                X.export_png(item, str(path), out)
-                            else:
-                                X.export_mp4(item, str(path), out, cancel=job.cancel,
-                                    progress=lambda f: setattr(job, "progress", (i + f) / len(files)))
-                            job.results.append({"source": str(path), "caption": caption, "border_color": item["media"]["border_color"] if item["media"]["border_enabled"] else None, "output": str(out), "download": f"/api/jobs/{job.id}/files/{out.name}", "error": ""})
-                        except X.Cancelled:
-                            if out:
-                                out.unlink(missing_ok=True)
-                            raise
-                        except Exception as exc:
-                            if out:
-                                out.unlink(missing_ok=True)
-                            job.results.append({"source": str(path), "caption": caption, "output": "", "error": str(exc)})
-                        job.progress = (i + 1) / len(files)
-                    failures = sum(bool(r["error"]) for r in job.results)
-                    job.state = "done" if not failures else "failed"
-                    job.error = f"{failures} of {len(files)} files failed; see results" if failures else ""
-                except X.Cancelled:
-                    job.state = "cancelled"
-                except Exception as exc:
-                    job.state, job.error = "failed", str(exc)
-                finally:
-                    if destination.is_dir():
-                        report = destination / ("batch-" + job.id + ".json")
-                        report.write_text(json.dumps(job.public(), indent=2), encoding="utf-8")
-
-        threading.Thread(target=run, daemon=True, name="batch-" + job.id).start()
-        return job
+                    def progress(f):
+                        job.progress = (i + f) / job.total
+                    try:
+                        row = self._export_post(job, path, caption, captions, settings, rng, seen, progress)
+                    except X.Cancelled:
+                        raise
+                    except Exception as exc:
+                        row = {"source": str(path), "caption": caption, "output": "", "error": str(exc)}
+                    job.results.append(row)
+                    job.progress = (i + 1) / job.total
+                failures = sum(bool(r["error"]) for r in job.results)
+                terminal = "failed" if failures else "done"
+                job.error = f"{failures} of {job.total} files failed; see results" if failures else ""
+            except X.Cancelled:
+                terminal = "cancelled"
+            except Exception as exc:
+                terminal, job.error = "failed", str(exc)
+            try:
+                if destination.is_dir():
+                    report = destination / ("batch-" + job.id + ".json")
+                    report.write_text(json.dumps(dict(job.public(), state=terminal), indent=2), encoding="utf-8")
+            except OSError as exc:
+                terminal, job.error = "failed", f"Could not save batch report: {exc}"
+            job.state = terminal
 
     def batch_file(self, jid: str, name: str) -> Path:
         job = self.job(jid)

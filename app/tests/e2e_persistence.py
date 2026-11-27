@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix='frame-settings-') as folder, sync_playw
         legacy = {'settings': {'title': {'text': 'My saved title'}, 'media_fx': {'mode': 'zine'}}, 'imageDefaults': True}
         page.add_init_script('localStorage.setItem("goosnav-frame/v2", ' + json.dumps(json.dumps(legacy)) + ')')
         page.goto(base)
+        expect(page.locator(".panel:not([inert])")).to_be_visible()
         expect(page.locator('[data-path="title.text"]')).to_have_value('My saved title')
         expect(page.locator('[data-path="media_fx.mode"]')).to_have_value('zine')
         page.locator('[data-path="media_fx.mode"]').select_option('web216')
@@ -44,11 +45,21 @@ with tempfile.TemporaryDirectory(prefix='frame-settings-') as folder, sync_playw
         page.locator('#folderMode').click()
         page.locator('#batchOutput').fill(folder + '/my ads')
         page.locator('#captionMode').select_option('random')
+        page.locator('#quantityMode').select_option('count')
+        page.locator('#postCount').fill('100')
+        page.locator('#productsBox summary').click()
+        page.locator('#productGrid').get_by_role('button', name='Goosnav Zine X', exact=True).click()
+        page.locator('[data-path="export.format"]').select_option('mp4')
+        page.locator('[data-path="export.duration"]').fill('12')
+        page.locator('[data-path="music.mode"]').select_option('track')
+        selected = page.locator('#trackSelect option').nth(1).get_attribute('value')
+        page.locator('#trackSelect').select_option(selected)
         import time, urllib.request
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             state = json.load(urllib.request.urlopen(base + '/api/state')).get('workspace') or {}
-            if (state.get('settings', {}).get('media_fx', {}).get('strength') == 49
+            if (state.get('settings', {}).get('music', {}).get('track') == selected
+                    and state.get('settings', {}).get('media_fx', {}).get('strength') == 49
                     and state.get('batch', {}).get('batchOutput') == folder + '/my ads'):
                 break
             page.wait_for_timeout(100)
@@ -62,6 +73,7 @@ with tempfile.TemporaryDirectory(prefix='frame-settings-') as folder, sync_playw
         fresh = browser.new_context()
         page = fresh.new_page()
         page.goto(new_base)
+        expect(page.locator(".panel:not([inert])")).to_be_visible()
         expect(page.locator('[data-path="title.text"]')).to_have_value('My saved title')
         expect(page.locator('[data-path="media_fx.mode"]')).to_have_value('web216')
         expect(page.locator('[data-path="media_fx.strength"][type="number"]')).to_have_value('49')
@@ -69,6 +81,11 @@ with tempfile.TemporaryDirectory(prefix='frame-settings-') as folder, sync_playw
         expect(page.locator('#folderMode')).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#batchOutput')).to_have_value(folder + '/my ads')
         expect(page.locator('#captionMode')).to_have_value('random')
+        expect(page.locator('#postCount')).to_have_value('100')
+        expect(page.locator('#quantityMode')).to_have_value('count')
+        expect(page.locator('#batchSelection li')).to_have_count(1)
+        expect(page.locator('#trackSelect')).to_have_value(selected)
+        expect(page.locator('[data-path="export.duration"]')).to_have_value('12')
         fresh.close()
     finally:
         browser.close()

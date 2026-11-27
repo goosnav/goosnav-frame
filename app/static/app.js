@@ -77,7 +77,6 @@ const FIELDS = {
     ["media.trim_start", "number", "Start at (s)", 0, 36000, 0.1],
     ["media.trim_duration", "number", "Length (s, 0 = all)", 0, 36000, 0.1],
     ["media.image_duration", "number", "Image video length (s)", 0.5, 120, 0.5],
-    ["media.keep_audio", "check", "Keep audio"],
   ],
   "f-mediafx": [
     ["media_fx.mode", "select", "Effect", [["none", "Original — no effect"], ["ps1", "Early 3D — crunchy dither"], ["web216", "1996 web GIF — 216 colors"], ["crt", "CRT — phosphor scanlines"], ["handheld", "Handheld — 4 green tones"], ["zine", "Photocopied zine — ink & paper"], ["pixelate", "Clean pixel art"], ["posterize", "Poster color"]]],
@@ -94,6 +93,8 @@ const FIELDS = {
   ],
   "f-export": [
     ["export.format", "select", "Format", [["auto", "Automatic (photo PNG / video MP4)"], ["mp4", "MP4 video"], ["png", "PNG still (current time)"]]],
+    ["export.duration", "number", "Video seconds (0 = source)", 0, 600, 0.1],
+    ["music.mode", "select", "Soundtrack", [["source", "Original audio"], ["off", "Silent"], ["track", "Choose one song"], ["random", "Random library song"]]],
     ["export.quality", "select", "Quality", [["high", "High"], ["medium", "Medium"], ["small", "Small file"]]],
     ["export.fps", "number", "Frame rate (0 = source)", 0, 60, 1],
   ],
@@ -155,7 +156,10 @@ function buildForm() {
         const n = document.createElement("input"); n.type = "number"; n.min = a; n.max = b; n.step = c;
         r.dataset.path = n.dataset.path = path; r.dataset.kind = n.dataset.kind = "num";
         r.addEventListener("input", () => { n.value = r.value; onField(path, +r.value); });
-        n.addEventListener("change", () => { r.value = n.value; onField(path, +n.value); });
+        n.addEventListener("input", () => {
+          if (!n.validity.valid || !n.value) return;
+          r.value = n.value; onField(path, +n.value);
+        });
         pair.append(r, n); row.appendChild(pair); box.appendChild(row);
         continue;
       } else {
@@ -163,10 +167,12 @@ function buildForm() {
         input.type = type === "check" ? "checkbox" : type === "number" ? "number" : type === "color" ? "color" : "text";
         if (type === "number") { input.min = a; input.max = b; input.step = c; }
       }
+      input.setAttribute("aria-label", label);
       input.dataset.path = path;
       input.dataset.kind = type === "check" ? "bool" : type === "number" ? "num" : "str";
-      const ev = type === "text" || type === "textarea" || type === "color" ? "input" : "change";
+      const ev = ["text", "textarea", "color", "number"].includes(type) ? "input" : "change";
       input.addEventListener(ev, () => {
+        if (type === "number" && (!input.validity.valid || !input.value)) return;
         const v = input.dataset.kind === "bool" ? input.checked : input.dataset.kind === "num" ? +input.value : input.value;
         onField(path, v);
       });
@@ -180,6 +186,12 @@ function fillForm() {
     const v = get(settings, el.dataset.path);
     if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   });
+  const photo = settings.export.format === "png";
+  for (const path of ["music.mode", "export.duration", "export.fps", "export.quality"]) {
+    document.querySelector(`[data-path="${path}"]`).closest("label").hidden = photo;
+  }
+  $("trackRow").hidden = photo || settings.music.mode !== "track";
+  $("trackSelect").value = settings.music.track;
   const custom = settings.canvas.preset === "custom";
   document.querySelectorAll('[data-path="canvas.width"],[data-path="canvas.height"]').forEach((el) => (el.disabled = !custom));
 }
@@ -190,8 +202,8 @@ function onField(path, value) {
   set(settings, path, value);
   if (path === "media.border_random" && value) { settings.media.border_enabled = true; fillForm(); }
   if (path === "canvas.preset" && PRESETS[value]) { settings.canvas.width = PRESETS[value][0]; settings.canvas.height = PRESETS[value][1]; fillForm(); }
-  if (path === "canvas.preset") fillForm();
-  if (path.startsWith("media.trim") || path === "media.image_duration" || path === "export.fps" || path === "export.format") refreshPlan();
+  if (["canvas.preset", "export.format", "music.mode"].includes(path)) fillForm();
+  if (path.startsWith("media.trim") || path === "media.image_duration" || path.startsWith("export.")) refreshPlan();
   save(); schedulePreview();
 }
 
@@ -337,6 +349,7 @@ function drawMedia() {
   const grid = $("mediaGrid"); grid.innerHTML = "";
   const f = $("mediaFilter").value.trim().toLowerCase();
   for (const it of mediaItems) {
+    if (it.source === "product") continue;
     if (f && !(it.name + " " + it.folder).toLowerCase().includes(f)) continue;
     const b = document.createElement("button"); b.className = "tile" + (it.id === mediaId ? " on" : ""); b.type = "button";
     b.title = it.folder ? it.folder + " / " + it.name : it.name;
@@ -359,12 +372,49 @@ function drawMedia() {
     b.addEventListener("click", () => selectMedia(it.id));
     grid.appendChild(b);
   }
-  if (!grid.children.length) grid.replaceChildren();
+  drawProducts();
   const cur = mediaItems.find((m) => m.id === mediaId);
   $("mediaInfo").textContent = cur
     ? `${cur.name} · ${cur.info.width}×${cur.info.height}` + (cur.info.kind === "video" ? ` · ${cur.info.duration.toFixed(2)} s · ${cur.info.fps} fps${cur.info.has_audio ? " · audio" : ""}` : "")
     : "";
 }
+
+function drawProducts() {
+  const products = mediaItems.filter(item => item.source === "product");
+  const batch = currentMode === "batch";
+  $("productCount").textContent = products.length ? `(${products.length})` : "";
+  $("productActions").hidden = !batch;
+  $("productGrid").replaceChildren(...products.map(item => {
+    const chosen = batch ? batchUploads.some(i => i.id === item.id) : mediaId === item.id;
+    const tile = document.createElement("button");
+    tile.className = "tile" + (chosen ? " on" : "");
+    tile.setAttribute("aria-pressed", String(chosen));
+    tile.title = item.name;
+    const img = document.createElement("img");
+    img.alt = ""; img.loading = "lazy"; img.src = "/api/media/" + item.id + "/thumb";
+    const name = document.createElement("span"); name.className = "cap"; name.textContent = item.name;
+    tile.append(img, name);
+    tile.onclick = () => {
+      if (batch) {
+        if (chosen) batchUploads = batchUploads.filter(i => i.id !== item.id);
+        else batchUploads.push({id: item.id, name: item.name});
+        drawBatchSelection(); saveBatch();
+      }
+      selectMedia(item.id);
+    };
+    return tile;
+  }));
+}
+$("allProducts").onclick = () => {
+  const products = mediaItems.filter(i => i.source === "product");
+  batchUploads = [...batchUploads.filter(i => !i.id.startsWith("model-")), ...products.map(({id,name}) => ({id,name}))];
+  drawBatchSelection(); saveBatch();
+  if (products.length) selectMedia(products[0].id);
+};
+$("clearProducts").onclick = () => {
+  batchUploads = batchUploads.filter(i => !i.id.startsWith("model-"));
+  drawBatchSelection(); saveBatch();
+};
 
 function selectMedia(id) {
   mediaId = id; $("time").value = 0; $("tlabel").textContent = "0.00 s";
@@ -404,7 +454,7 @@ window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth =
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault(); dragDepth = 0; $("dropHint").hidden = true;
-  if (e.dataTransfer.files.length > 1) { uploadBatch(e.dataTransfer.files); return; }
+  if (currentMode === "batch" || e.dataTransfer.files.length > 1) { uploadBatch(e.dataTransfer.files); return; }
   const f = e.dataTransfer.files[0];
   if (!f) return;
   if (/\.(ttf|otf|ttc)$/i.test(f.name)) uploadFont(f); else upload(f);
@@ -458,6 +508,7 @@ $("rootsSave").addEventListener("click", async () => {
 
 function workflow(batch) {
   currentMode = batch ? "batch" : "single";
+  drawProducts();
   scheduleWorkspaceSave();
   $("singleMedia").hidden = batch;
   $("singleExport").hidden = batch;
@@ -478,7 +529,7 @@ async function inspectFolder() {
     $("folderSummary").textContent = `${data.images} images + ${data.videos} videos. ` + (data.sample ? `Preview: ${data.sample.name}.` : "No readable preview found.");
     if (data.sample) { await loadMedia(); selectMedia(data.sample.id); }
     else selectMedia(null);
-    batchSource = "folder"; batchUploads = []; $("batchUploadStatus").textContent = ""; drawBatchSelection();
+    batchSource = "folder"; batchUploads = batchUploads.filter(i => i.id.startsWith("model-")); $("batchUploadStatus").textContent = ""; drawBatchSelection();
     saveBatch();
   } catch (e) { $("folderSummary").textContent = e.message; }
 }
@@ -493,14 +544,22 @@ async function choosePath(button, field, kind, inspect = false) {
 }
 $("chooseFolder").addEventListener("click", e => choosePath(e.currentTarget, "batchFolder", "folder", true));
 $("chooseOutput").addEventListener("click", e => choosePath(e.currentTarget, "batchOutput", "folder"));
-$("chooseCaptions").addEventListener("click", e => choosePath(e.currentTarget, "captionFile", "file"));
+
 
 let batchUploads = [];
+let captionUploads = [];
 let batchSource = "uploads";
 let batchUploading = false;
 let batchLastJob = null;
 let batchLastDestination = "";
 function drawBatchSelection() {
+  drawProducts();
+  const hasFolder = batchSource === "folder" && $("batchFolder").value.trim() !== "";
+  $("selectedFolder").hidden = !hasFolder;
+  $("selectedFolderName").textContent = hasFolder ? $("batchFolder").value : "";
+  $("clearSelection").hidden = batchUploads.length + Number(hasFolder) < 2;
+  $("countRow").hidden = $("quantityMode").value !== "count";
+  $("captionOptions").hidden = $("captionMode").value !== "random";
   $("batchSelection").replaceChildren(...batchUploads.map(item => {
     const row = document.createElement("li");
     const preview = document.createElement("button"); preview.className = "ghost batch-name";
@@ -513,11 +572,24 @@ function drawBatchSelection() {
   $("batchOutput").placeholder = batchSource === "folder" && $("batchFolder").value
     ? $("batchFolder").value
     : exportDirectory;
+  if ($("quantityMode").value === "count") {
+    $("batchBtn").textContent = "Export " + ($("postCount").value || "…") + " posts";
+    return;
+  }
   $("batchBtn").textContent = batchSource === "folder" ? "Export folder" : `Export batch${batchUploads.length ? " (" + batchUploads.length + ")" : ""}`;
 }
+function removeBatchFolder() {
+  batchSource = "uploads"; $("batchFolder").value = ""; $("folderSummary").textContent = "";
+  drawBatchSelection(); saveBatch();
+}
+$("removeFolder").onclick = removeBatchFolder;
+$("clearSelection").onclick = () => {
+  batchUploads = []; $("batchUploadStatus").textContent = "";
+  removeBatchFolder(); selectMedia(null);
+};
 async function uploadBatch(files) {
   if (batchUploading) return;
-  workflow(true); batchSource = "uploads"; batchUploading = true; $("batchBtn").disabled = true;
+  workflow(true); $("folderSummary").textContent = ""; batchSource = "uploads"; batchUploading = true; $("batchBtn").disabled = true;
   $("batchFiles").disabled = $("batchUploadFolder").disabled = true;
   const selected = Array.from(files).filter(f => /\.(png|jpe?g|webp|bmp|tiff?|mp4|mov|m4v|webm|mkv|avi|gif)$/i.test(f.name));
   let failed = 0;
@@ -541,8 +613,8 @@ $("batchUploadFolder").addEventListener("change", e => { uploadBatch(e.target.fi
 // Folder batch state is separate from single-file previews and exports.
 let batchJob = null;
 function saveBatch() {
-  const data = { job: batchJob, lastJob: batchLastJob, destination: batchLastDestination, uploads: batchUploads, source: batchSource };
-  for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile"]) data[id] = $(id).value;
+  const data = { job: batchJob, lastJob: batchLastJob, destination: batchLastDestination, uploads: batchUploads, captionUploads, source: batchSource };
+  for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile", "quantityMode", "postCount"]) data[id] = $(id).value;
   localStorage.setItem(STORE + "/batch", JSON.stringify(data));
   scheduleWorkspaceSave();
 }
@@ -586,7 +658,10 @@ $("batchBtn").addEventListener("click", async () => {
     const job = await api(batchSource === "uploads" ? "/api/batch-uploads" : "/api/batch", { method: "POST", json: {
       media_ids: batchUploads.map(i => i.id),
       settings, folder: $("batchFolder").value, output: $("batchOutput").value,
-      caption_mode: $("captionMode").value, caption_file: $("captionFile").value
+      caption_mode: $("captionMode").value,
+      caption_files: $("captionFile").value.split("\n").map(s => s.trim()).filter(Boolean),
+      caption_ids: captionUploads.map(item => item.id),
+      count: $("quantityMode").value === "count" ? Number($("postCount").value) : null
     }});
     batchLastDestination = ""; $("batchSavedTo").textContent = "";
     await watchBatch(job.id);
@@ -596,8 +671,8 @@ $("batchCancel").addEventListener("click", async () => {
   if (batchJob) await api("/api/jobs/" + batchJob + "/cancel", { method: "POST", json: {} });
 });
 
-for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile"]) {
-  $(id).addEventListener("input", saveBatch);
+for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile", "quantityMode", "postCount"]) {
+  $(id).addEventListener("input", () => { drawBatchSelection(); drawCaptions(); saveBatch(); });
   $(id).addEventListener("change", saveBatch);
 }
 
@@ -607,11 +682,45 @@ $("openBatchFolder").addEventListener("click", async () => {
   catch (e) { $("batchStatus").textContent = e.message; }
 });
 
+function drawCaptions() {
+  $("captionList").replaceChildren(...captionUploads.map(item => {
+    const row = document.createElement("li");
+    const name = document.createElement("span"); name.className = "name"; name.textContent = item.name;
+    const remove = document.createElement("button"); remove.textContent = "×"; remove.setAttribute("aria-label", "Remove " + item.name);
+    remove.onclick = () => { captionUploads = captionUploads.filter(i => i.id !== item.id); drawCaptions(); saveBatch(); };
+    row.append(name, remove); return row;
+  }));
+  $("captionHint").textContent = captionUploads.length || $("captionFile").value.trim() ? "" : "Using the Goosnav phrasebook.";
+}
+$("captionUpload").onchange = async e => {
+  const input = e.target;
+  try {
+    for (const file of input.files) {
+      const item = await api("/api/captions?name=" + encodeURIComponent(file.name), {method:"PUT", body:file});
+      if (!captionUploads.some(source => source.id === item.id)) captionUploads.push(item);
+    }
+  } catch (err) { status(err.message, true); }
+  finally { input.value = ""; drawCaptions(); saveBatch(); }
+};
+$("trackSelect").onchange = e => { settings.music.track = e.target.value; save(); };
+$("audioFile").onchange = async e => {
+  const input = e.target, file = input.files[0];
+  if (!file) return;
+  try {
+    const item = await api("/api/audio?name=" + encodeURIComponent(file.name), {method:"PUT", body:file});
+    if (!Array.from($("trackSelect").options).some(o => o.value === item.id)) $("trackSelect").add(new Option(item.name, item.id));
+    settings.music.track = item.id; fillForm(); save();
+  } catch (err) { status(err.message, true); }
+  finally { input.value = ""; }
+};
+
 // ------------------------------------------------------------------ boot
 (async function boot() {
   try {
     const st = await api("/api/state");
     isLocal = st.local; exportDirectory = st.export_directory || "";
+    $("trackSelect").add(new Option("Select a song…", ""));
+    for (const track of st.tracks) $("trackSelect").add(new Option(track.name, track.id));
     DEFAULTS = st.defaults; FONTS = st.fonts; PRESET_DATA = st.presets;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { saved = {}; }
     saved = st.workspace || saved;
@@ -631,18 +740,18 @@ $("openBatchFolder").addEventListener("click", async () => {
       $("browserFolder").hidden = true;
       $("batchDestination").hidden = false;
       $("hostFolders").hidden = false;
-      $("captionOptions").hidden = false;
-      $("captionFile").value = st.caption_file;
+      $("captionPaths").hidden = false;
     }
     let batchSaved = {};
     try { batchSaved = JSON.parse(localStorage.getItem(STORE + "/batch") || "{}"); } catch (_) {}
     batchSaved = st.workspace?.batch || batchSaved;
     batchUploads = Array.isArray(batchSaved.uploads) ? batchSaved.uploads : [];
+    captionUploads = batchSaved.captionUploads || [];
     batchSource = st.local && batchSaved.source === "folder" ? "folder" : "uploads";
-    for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile"]) {
+    for (const id of ["batchFolder", "batchOutput", "captionMode", "captionFile", "quantityMode", "postCount"]) {
       if (batchSaved[id]) $(id).value = batchSaved[id];
     }
-    drawBatchSelection();
+    drawCaptions(); drawBatchSelection();
     batchLastJob = batchSaved.lastJob || null; batchLastDestination = batchSaved.destination || "";
     buildForm(); fillForm(); drawPresets();
     await loadMedia();
@@ -651,6 +760,7 @@ $("openBatchFolder").addEventListener("click", async () => {
     drawMedia(); await refreshPlan(); renderPreview(); loadExports();
     workflow(saved.mode ? saved.mode === "batch" : batchUploads.length > 0 || batchSource === "folder");
     workspaceReady = true; save(); saveBatch();
+    document.querySelector(".panel").inert = false;
     if (batchSaved.job || batchLastJob) {
       if (batchSaved.job) workflow(true);
       watchBatch(batchSaved.job || batchLastJob);

@@ -35,11 +35,17 @@
     <p id="status" class="status" role="status"></p>
   </section>
 
-  <aside class="panel">
+  <aside class="panel" inert>
     <nav class="workflow" aria-label="Export workflow">
       <button id="singleMode" class="primary" aria-pressed="true">Single</button>
       <button id="folderMode" aria-pressed="false">Batch</button>
     </nav>
+    <details id="productsBox">
+      <summary>Goosnav products <span id="productCount" class="muted"></span></summary>
+      <div id="productActions" class="row" hidden><button id="allProducts">Select all products</button><button id="clearProducts" class="ghost">Clear products</button></div>
+      <div id="productGrid" class="grid" aria-label="Goosnav products"></div>
+    </details>
+
     <details open id="singleMedia">
       <summary>Media</summary>
       <div class="row">
@@ -64,17 +70,23 @@
         <label class="button">Choose files<input id="batchFiles" type="file" multiple accept="image/*,video/*" hidden></label>
         <label id="browserFolder" class="button">Upload folder<input id="batchUploadFolder" type="file" webkitdirectory multiple hidden></label>
       </div>
+      <div id="selectedFolder" class="row" hidden><span id="selectedFolderName" class="batch-name"></span><button id="removeFolder" aria-label="Remove selected folder">×</button></div>
       <ul id="batchSelection" class="exports"></ul>
+      <button id="clearSelection" class="ghost" hidden>Clear selection</button>
       <p id="batchUploadStatus" role="status"></p>
       <p id="folderSummary" class="muted small"></p>
       <details id="hostFolders" hidden><summary>Folder path</summary>
         <label>Source folder<input id="batchFolder" type="text" placeholder="/path/to/media"></label>
         <button id="inspectFolder">Load path</button>
       </details>
-      <label>Top caption<select id="captionMode"><option value="fixed">Same title</option><option value="random">Random phrasebook line</option></select></label>
-      <details id="captionOptions" hidden><summary>Caption file</summary>
-      <div class="row"><button id="chooseCaptions">Choose caption file…</button></div>
-      <label>Caption text file<input id="captionFile" type="text"></label>
+      <label>Posts<select id="quantityMode"><option value="once">One per source</option><option value="count">Choose a unique count</option></select></label>
+      <label id="countRow" hidden>Unique posts<input id="postCount" type="number" min="1" max="10000" value="100"></label>
+      <label>Top caption<select id="captionMode"><option value="random">Random phrasebook line</option><option value="fixed">Same title</option></select></label>
+      <details id="captionOptions"><summary>Caption files</summary>
+        <div class="row"><label class="button">Add text files…<input id="captionUpload" type="file" accept=".txt" multiple hidden></label></div>
+        <ul id="captionList" class="exports"></ul>
+        <label id="captionPaths" hidden>File paths, one per line<textarea id="captionFile" rows="2" placeholder="Bundled Goosnav phrasebook"></textarea></label>
+        <span id="captionHint" class="small muted"></span>
       </details>
     </details>
 
@@ -134,9 +146,16 @@
       <div class="row"><button id="rootsSave">Save folders</button></div>
     </details>
 
+    <details open id="outputSettings">
+      <summary>Output</summary>
+      <div id="f-export" class="fields"></div>
+      <div id="trackRow" hidden>
+        <label class="field"><span>Song</span><select id="trackSelect"></select></label>
+        <div class="row"><label class="button ghost">Choose audio file…<input id="audioFile" type="file" accept="audio/*,.flac,.aiff,.opus,.m4a" hidden></label></div>
+      </div>
+    </details>
     <details open id="singleExport">
       <summary>Export</summary>
-      <div id="f-export" class="fields"></div>
       <p id="planInfo" class="muted small"></p>
       <div class="row">
         <button id="exportBtn" class="primary">Export</button>

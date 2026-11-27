@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 APP_ID = "com.goosnav.frame"
 
 def _build_id():
@@ -13,6 +13,7 @@ def _build_id():
             if path.is_file() and path.suffix in (".py", ".js", ".css", ".html"):
                 digest.update(str(path.relative_to(root)).encode())
                 digest.update(path.read_bytes())
+    digest.update((root / "library" / "products.json").read_bytes())
     return digest.hexdigest()[:16]
 
 BUILD_ID = _build_id()

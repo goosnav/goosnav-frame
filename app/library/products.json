@@ -1,0 +1,138 @@
+{
+  "appendage-lengthener": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "book-two-alternate": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "book-two": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 15.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "booster-pack": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 15.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "card-auto-doomscroller": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "card-mobile-burger": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "card-worm-sweater": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "dream-catcher": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "drone-shopping-cart": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "fact-check-scanner": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "goosklerf-rulebook": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "indignation-device": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "science-generator": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "sleep-bot": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "time-sharing-machine": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "zine-09": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  },
+  "zine-10": {
+    "kind": "video",
+    "width": 896,
+    "height": 896,
+    "duration": 4.0,
+    "fps": 24.0,
+    "has_audio": false
+  }
+}

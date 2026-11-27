@@ -4,19 +4,39 @@ Create framed photo and video ads with a top caption and shop link. Launch with 
 
 Photos now default to PNG, with the full image centered between the title and link. Videos default to MP4. Under Layout and media placement, enable **Add image border** for a fixed color, or **Random primary colour** for red, green, blue, turquoise or orange chosen per ad. The width is adjustable. Adding a border is off by default. With it enabled, **Skip existing colored frames** detects continuous colored rectangles even with white padding outside them. This is a heuristic, not a guarantee: switch it off to force a border. Videos are checked once at the trim start. The preview and single export keep the same selected color, and each batch item gets an independent choice that stays constant across video frames; full-frame overlay, crop, scale and offsets remain available. Captions wrap at word boundaries and shrink when needed. Load **Reference ad** under Presets for the supplied example's pixelated type and gray text shadow.
 
-## Export a folder
+## Export products, photos and videos
 
-1. Click **Batch** on the computer running Frame.
-2. Click **Choose folder…** on macOS, or paste the source folder path and click **Load path**. The first readable file appears in the preview. Each supported image or video directly in that folder produces one ad; subfolders are not scanned.
-3. Leave the output field empty to save into a new **goosnav_frame_YYYY-MM-DD_HH-MM-SS** folder within the source folder, or choose another parent directory. Each run creates its own timestamped subfolder.
-4. Choose **Same title for every ad** to use the Title text, or **Random line from text file**. The default file is `app/captions/Goosnav_Phrasebook_Curated.txt` (356 captions). You can replace that path with any UTF-8 text file, one caption per nonblank line, up to 400 characters per caption. Random choices are independent and may repeat.
-5. Scroll to **Export** at the bottom and click **Export folder**. All files save automatically. Photos produce PNGs; videos produce MP4s using the current trim/audio settings. Batch output types are independent of the single-export format selector.
+Choose **Single** or **Batch**. Open **Goosnav products** to preview a floating product. In Batch, click individual tiles or **Select all products**. You can also choose files or a folder. A folder includes its immediate images and videos.
+
+**Posts** defaults to one per source. Choose **Choose a unique count** and enter a quantity to sample fewer sources or cycle through them with different captions. Frame treats a distinct visual and visible caption as one combination. Duplicate image content and equivalent caption lines collapse in the count. Frame checks the available combinations before starting and compares rendered visuals before saving. If you choose one product and a fixed caption, the available count is one. Each run is independent.
+
+Choose **Same title** or **Random phrasebook line**. The bundled phrasebook is the default. Under **Caption files**, add one or more UTF-8 text files, or paste their paths on the host computer. Frame pools nonblank lines from all selected files and accepts up to 400 characters per line.
+
+Under **Output**, choose automatic, PNG photo, or MP4 video. **Video seconds** sets the duration for every MP4, including videos made from photos. Zero uses the source or existing trim settings. Short motion clips repeat. **Soundtrack** offers original audio, silence, a specific library song or uploaded audio file, and a random library song per video. A replacement song starts at its first audible passage. Longer songs end with the video and shorter songs finish in silence. Choosing PNG always produces a photo.
+
+Click **Export** at the bottom. Each batch saves automatically to a new **goosnav_frame_YYYY-MM-DD_HH-MM-SS** folder. **Save to** selects its parent. Folder batches default to the input folder. Product and upload batches default to the app's exports folder.
+
+## Command line
+
+Run from the repository root with uv installed. On macOS and Linux use `./frame`. On Windows use `uv run --project app app/frame.py` followed by the same arguments.
+
+```sh
+./frame list
+./frame list music
+./frame batch
+./frame batch --count 100 --format video --duration 5 --audio random --output ./ads
+./frame batch --asset book-two --asset zine-10 --format photo --count 12
+./frame batch ./photos --format video --duration 12 --audio ./song.wav --captions phrases.txt --captions headlines.txt
+./frame batch hero.png --caption "ALL OF THIS CAN BE YOURS" --format photo
+```
+
+With no inputs, `frame batch` makes one six-second video per bundled product with a random caption and soundtrack. Positional inputs can mix files and folders with repeated `--asset` options. Use `--audio off` for silent videos, `--audio source` for the original sound, or pass a song ID from `frame list music`. Use `--seed` to repeat the selections, `--preset` for a GUI preset or `--settings` for a full settings JSON file. The CLI prints the destination and exits with an error if any ads failed.
 
 Names use a filesystem-safe caption followed by the local date and timestamp, including microseconds, e.g. `ALL-OF-THIS-CAN-BE-YOURS_20261102-143052-123456.png`. Punctuation becomes hyphens and the caption portion is limited to 80 characters. Source files remain intact. Each batch also saves a JSON report containing original captions, source/output paths and errors. Failed files do not stop the remaining files. Cancel stops queued work and the current video render; an image already rendering may finish.
 
 Single-file exports appear under **Export** with **View** and **Download** links. Batch results show their saved paths. Refreshing the browser reconnects to its last batch while the server is still running; restarting the server does not resume interrupted work.
 
-Existing browser settings receive the centered layout and automatic output defaults once; saved presets remain available. Direct folder access and caption-file paths are available only on the host computer.
+Existing browser settings receive the centered layout and automatic output defaults once; saved presets remain available. Pasted filesystem paths are available on the host. Other devices can upload media, captions and songs.
 
 ## Development checks
 
@@ -31,13 +51,13 @@ Choose **Single** for one file or **Batch** for several files. **Media look** ap
 
 ## Updated launcher
 
-The header shows version 0.2.2. Start scripts now reuse only a server running the same source build. If another version occupies port 8787, the updated copy opens on a free port and prints its address; existing renders are not terminated. Subsequent launches reuse the updated copy. macOS scripts find uv in Homebrew and user install locations even with Finder's limited PATH, and keep startup errors visible. These changes were exercised on macOS; Windows/Linux native binaries were not rebuilt or certified by this update. Folder chooser dialogs are available on macOS; other systems can paste paths.
+The header shows version 0.3.0. Start scripts now reuse only a server running the same source build. If another version occupies port 8787, the updated copy opens on a free port and prints its address; existing renders are not terminated. Subsequent launches reuse the updated copy. macOS scripts find uv in Homebrew and user install locations even with Finder's limited PATH, and keep startup errors visible. These changes were exercised on macOS; Windows/Linux native binaries were not rebuilt or certified by this update. Folder chooser dialogs are available on macOS; other systems can paste paths.
 
 ## Batch uploads
 
 The **Single** and **Batch** tabs are always visible. In Batch, use **Choose files** to select multiple images/videos, or **Choose folder…** to process a folder directly on the host. Remote browsers also have an **Upload folder** picker. Click a queued filename to preview it; × removes it from the queue. **Export batch** at the bottom automatically saves every file in a timestamped subfolder of the chosen Save to directory. With Save to left blank, uploaded batches use the application's exports directory. No download step is required. The queue survives a page refresh.
 
-On the host, **Choose folder…** is the primary folder action; **Folder path** also accepts pasted paths. Remote connections can upload batches and use the bundled phrasebook without access to host filesystem paths.
+On the host, **Choose folder…** is the primary folder action; **Folder path** also accepts pasted paths. Remote connections can upload batches and phrasebooks and select the bundled products and music.
 
 ## Settings between sessions
 

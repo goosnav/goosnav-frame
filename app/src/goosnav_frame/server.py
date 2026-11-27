@@ -204,6 +204,7 @@ class Handler(BaseHTTPRequestHandler):
                     "version": __version__, "defaults": S.defaults(), "presets_builtin": list(S.CANVAS_PRESETS),
                     "fonts": fonts.listing(), "presets": app.presets(), "exports": app.list_exports(),
                     "export_directory": str(app.exports) if self._local() else None,
+                    "tracks": app.track_list(),
                     "caption_file": str(DEFAULT_CAPTIONS) if self._local() else None,
                     "workspace": app.workspace(self._local()),
                     "local": self._local(), "lan": lan_addresses(port) if self.server.lan else [],
@@ -233,6 +234,9 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             item = app.save_upload(q.get("name", "upload"), self.rfile, n)
             return self._json(item)
+        if method == "PUT" and path in ("/api/audio", "/api/captions"):
+            return self._json(app.save_resource("audio" if path == "/api/audio" else "text",
+                q.get("name", ""), self.rfile, int(self.headers.get("Content-Length") or 0)))
         if method == "PUT" and path == "/api/fonts":
             n = int(self.headers.get("Content-Length") or 0)
             return self._json({"font": app.save_font(q.get("name", "font.ttf"), self.rfile, n), "fonts": fonts.listing()})
@@ -254,18 +258,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(app.inspect_folder(str(body.get("folder") or "")))
                 from .picker import choose_path
                 return self._json({"path": choose_path(str(body.get("kind") or "folder"))})
-            if path == "/api/batch-uploads":
-                return self._json(app.start_batch(body.get("settings") or {}, "",
-                    output=str(body.get("output") or "") if self._local() else "",
-                    caption_mode=str(body.get("caption_mode") or "fixed"),
-                    caption_file=str(body.get("caption_file") or "") if self._local() else "",
-                    media_ids=body.get("media_ids", [])).public())
-            if path == "/api/batch":
-                if not self._local():
+            if path in ("/api/batch", "/api/batch-uploads"):
+                local = self._local()
+                folder = path == "/api/batch"
+                if folder and not local:
                     raise ServiceError(403, "LOCAL_ONLY", "Run folder batches on the host computer")
-                return self._json(app.start_batch(body.get("settings") or {}, str(body.get("folder") or ""),
-                    str(body.get("output") or ""), str(body.get("caption_mode") or "fixed"),
-                    str(body.get("caption_file") or "")).public())
+                return self._json(app.start_batch(body.get("settings") or {},
+                    str(body.get("folder") or "") if folder else "",
+                    str(body.get("output") or "") if local else "",
+                    str(body.get("caption_mode") or "fixed"),
+                    str(body.get("caption_file") or "") if local else "",
+                    media_ids=(body.get("media_ids") or None) if folder else body.get("media_ids", []),
+                    count=body.get("count"), caption_ids=body.get("caption_ids", []),
+                    caption_files=body.get("caption_files") if local else None).public())
             m = re.match(r"^/api/jobs/([a-f0-9]+)/open-folder$", path)
             if m:
                 if not self._local():

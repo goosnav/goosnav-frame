@@ -20,7 +20,7 @@ with sync_playwright() as p:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(base)
-    expect(page.locator('h1')).to_contain_text('0.2.')
+    expect(page.locator('h1')).to_contain_text('Goosnav Frame')
     expect(page.locator('#singleMedia')).to_be_visible()
     expect(page.locator('#batchBox')).not_to_be_visible()
     page.set_input_files('#file', str(photo))
@@ -68,6 +68,39 @@ with sync_playwright() as p:
     page.set_viewport_size({'width': 900, 'height': 760})
     page.screenshot(path=str(screenshots / 'laptop.png'))
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    page.locator('#removeFolder').click()
+    page.locator('#productsBox summary').click()
+    for name in ('The Goosnav Dilemma', 'Goosnav Zine X'):
+        page.locator('#productGrid').get_by_role('button', name=name, exact=True).click()
+    expect(page.locator('#batchSelection li')).to_have_count(2)
+    page.locator('#quantityMode').select_option('count')
+    page.locator('#postCount').fill('4')
+    page.locator('#captionOptions summary').click()
+    page.locator('#captionUpload').set_input_files([
+        {'name': title + '.txt', 'mimeType': 'text/plain', 'buffer': title.encode()}
+        for title in ('First headline', 'Second headline')])
+    expect(page.locator('#captionList li')).to_have_count(2)
+    page.locator('#batchOutput').fill(str(output))
+    page.locator('[data-path="export.format"]').select_option('png')
+    expect(page.locator('[data-path="music.mode"]')).to_be_hidden()
+    page.locator('#batchBtn').click()
+    expect(page.locator('#batchStatus')).to_have_text('4 / 4 exported', timeout=60000)
+    run = Path(page.locator('#batchSavedTo').inner_text().removeprefix('Saved to '))
+    rows = json.loads(next(run.glob('batch-*.json')).read_text())['results']
+    assert len({(r['source'], r['caption']) for r in rows}) == 4
+    assert len(list(run.glob('*.png'))) == 4
+    page.locator('[data-path="export.format"]').select_option('mp4')
+    page.locator('[data-path="export.duration"]').fill('1.5')
+    page.locator('[data-path="music.mode"]').select_option('track')
+    song = next((Path(__file__).resolve().parents[1] / 'library/music').glob('*.mp3'))
+    page.locator('#audioFile').set_input_files(song)
+    expect(page.locator('#trackSelect')).to_have_value(re.compile('^audio-'))
+    page.locator('#postCount').fill('1')
+    page.locator('#batchBtn').click()
+    expect(page.locator('#batchStatus')).to_have_text('1 / 1 exported', timeout=60000)
+    run = Path(page.locator('#batchSavedTo').inner_text().removeprefix('Saved to '))
+    assert len(list(run.glob('*.mp4'))) == 1
+    assert not downloads
     assert not errors, errors
     browser.close()
 print('PASS: workflow modes, five looks, PNG download, folder selection, mixed batch, laptop width; no JavaScript errors')

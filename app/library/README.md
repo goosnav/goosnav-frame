@@ -1,0 +1,5 @@
+# Goosnav Frame library
+
+The 17 product loops come from Goosnav 3D Assets at commit `b8551cc19a731e8d1be4292b44d00c4b6e35ff75`. Book Two and the Goosklerf booster pack use the original floating end cards. The other clips use the textured HQ models and the eight animated odd-product GLBs. The square crops include the full motion envelope so the floating product stays centered between the caption and link. Source files and the build instructions are in [Goosnav 3D Assets](https://github.com/goosnav/goosnav-3D-assets/tree/b8551cc19a731e8d1be4292b44d00c4b6e35ff75) and [build_products.py](../../tools/build_products.py).
+
+The music directory contains every distinct audio file in the Shopify theme's assets at commit `f15465f1ce0060714d5e10231382b8c17d9e15f8`. Six of the 38 MP3 files are byte-for-byte aliases of named tracks. Each of the 32 songs appears once in the picker. [Goosnav Shopify theme assets](https://github.com/goosnav/goosnav-shopify-theme/tree/f15465f1ce0060714d5e10231382b8c17d9e15f8/assets)

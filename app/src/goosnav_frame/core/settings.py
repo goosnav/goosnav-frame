@@ -78,7 +78,8 @@ DEFAULTS: dict = {
         "cursor": True,
     },
     "media_fx": {"mode": "none", "pixel": 3, "levels": 32, "strength": 100},
-    "export": {"format": "auto", "fps": 0, "quality": "high", "time": 0.0},
+    "music": {"mode": "source", "track": ""},
+    "export": {"duration": 0.0, "format": "auto", "fps": 0, "quality": "high", "time": 0.0},
 }
 
 # path -> (kind, constraint)
@@ -144,6 +145,9 @@ SCHEMA: dict = {
     "media_fx.strength": ("int", (0, 100)),
     "media_fx.pixel": ("int", (1, 16)),
     "media_fx.levels": ("int", (2, 64)),
+    "music.mode": ("enum", ["source", "off", "random", "track"]),
+    "music.track": ("str", 100),
+    "export.duration": ("float", (0.0, 600.0)),
     "export.format": ("enum", ["auto", "mp4", "png"]),
     "export.fps": ("int", (0, 60)),
     "export.quality": ("enum", ["high", "medium", "small"]),
@@ -213,6 +217,8 @@ def normalize(raw: dict | None) -> dict:
         value = _get(raw, path)
         if value is not None:
             _set(out, path, _coerce(kind, rule, value, _get(out, path)))
+    if _get(raw, "music.mode") is None and not out["media"]["keep_audio"]:
+        out["music"]["mode"] = "off"
     preset = out["canvas"]["preset"]
     if preset in CANVAS_PRESETS:
         out["canvas"]["width"], out["canvas"]["height"] = CANVAS_PRESETS[preset]

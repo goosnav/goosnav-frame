@@ -1,4 +1,4 @@
-Goosnav Frame 0.2.2
+Goosnav Frame 0.3.0
 
 Frames an image or video into an ad: a capital Helvetica title above, the
 media in the middle, an underlined Times link below. Edit the text and
@@ -9,7 +9,7 @@ OPEN THE APPLICATION
 Extract the complete ZIP. Keep every launcher beside the `app` folder.
 
 - macOS: double-click "Start Goosnav Frame.command" in this folder.
-  The header should show 0.2.2. Keep the Terminal window open while working.
+  The header should show 0.3.0. Keep the Terminal window open while working.
 - Windows x64: double-click "Open Goosnav Frame — Windows x64.exe".
 - Linux x86_64: double-click "Open Goosnav Frame — Linux x86_64.AppImage".
 - Linux ARM64: double-click "Open Goosnav Frame — Linux ARM64.AppImage".
@@ -74,7 +74,11 @@ Save to chooses a different parent directory.
 Media look has early-3D dither, web GIF, CRT, handheld and zine presets.
 The image preview updates as you adjust the look. All batch items use these
 settings. Photos export as PNG; videos as MP4. Captions can be fixed or drawn
-from the included phrasebook. See README.md for the complete workflow.
+from one or more phrasebooks. Use Goosnav products for the bundled motion
+library, and Posts to choose a unique count. Output controls the photo/video
+format, video length and soundtrack for every item. For a terminal batch,
+run ./frame batch --count 100 --format video --duration 5 --audio random.
+See README.md for CLI options and Windows usage.
 
 A start script checks the running build before reusing it. If an older copy
 occupies the usual port, it opens the updated app on another port. Use the

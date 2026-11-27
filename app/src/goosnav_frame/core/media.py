@@ -14,6 +14,8 @@ from PIL import Image, ImageOps
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif"}
 MEDIA_EXT = IMAGE_EXT | VIDEO_EXT
+AUDIO_FORMATS = {".mp3": "mp3", ".wav": "wav", ".m4a": "mov", ".aac": "aac", ".flac": "flac",
+                 ".ogg": "ogg", ".opus": "ogg", ".aif": "aiff", ".aiff": "aiff"}
 
 
 class MediaError(Exception):
@@ -136,10 +138,12 @@ def frame_at(path: str | Path, t: float) -> np.ndarray:
     return _frame_at(str(p), p.stat().st_mtime, round(float(t), 3))
 
 
-def iter_frames(path: str | Path, start: float, duration: float, fps: float):
+def iter_frames(path: str | Path, start: float, duration: float, fps: float, loop: bool = False):
     """Yield RGB frames at `fps` from `start` for `duration` seconds."""
     info = probe(path)
     cmd = _decode_cmd(str(path), info, start, duration, fps)
+    if loop:
+        cmd[cmd.index("-i"):cmd.index("-i")] = ["-stream_loop", "-1"]
     size = info.width * info.height * 3
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_hidden())
     try:
