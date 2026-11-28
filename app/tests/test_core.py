@@ -106,7 +106,8 @@ def test_typewriter_reveals_over_time():
 
 
 def test_retro_pixels_are_blocky():
-    s = S.normalize({"retro": {"enabled": True, "pixel": 4}})
+    s = S.normalize({})
+    assert s["title"]["font"] == "xp-bold" and s["retro"]["enabled"] and s["retro"]["pixel"] == 4
     a = R.text_layer(s, R.layout(s))[..., 3][:1348, :1080].reshape(337, 4, 270, 4)
     assert (a > 0).any() and (a == a[:, :1, :, :1]).all()
 
@@ -567,8 +568,9 @@ def test_remote_workspace_preserves_host_paths_and_strips_them_from_state(server
     assert 'batchOutput' not in state['workspace']['batch']
 
 
-def test_video_drop_and_stationary_subtitle():
-    settings = S.normalize({"canvas": {"layout": "overlay"}, "subtitle": {"mode": "custom", "text": "Goosnav Brick"}})
+@pytest.mark.parametrize("retro", [False, True])
+def test_video_drop_and_stationary_subtitle(retro):
+    settings = S.normalize({"retro": {"enabled": retro}, "canvas": {"layout": "overlay"}, "subtitle": {"mode": "custom", "text": "Goosnav Brick"}})
     lay = R.layout(settings)
     assert R.media_rect(settings, lay, 1080, 1350)[:2] == (0, 0)
     assert R.media_rect(settings, lay, 1080, 1350, video=True)[:2] == (0, 34)
@@ -579,5 +581,5 @@ def test_video_drop_and_stationary_subtitle():
         later = R.text_layer(settings, lay, 1.5)
         assert not np.array_equal(first[:500], later[:500])
         assert np.array_equal(first[800:], later[800:])
-        assert S.is_animated(settings) and not settings["retro"]["enabled"]
+        assert S.is_animated(settings)
         settings["motion"][effect] = False

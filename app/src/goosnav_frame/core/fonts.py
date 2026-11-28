@@ -19,6 +19,8 @@ BUNDLED = {
 
 # Real system faces, used when present on the machine running the server.
 SYSTEM_CANDIDATES = [
+    ("xp-bold", "Tahoma Bold (system)", "/System/Library/Fonts/Supplemental/Tahoma Bold.ttf", 0),
+    ("xp-bold", "Tahoma Bold (system)", r"C:\Windows\Fonts\tahomabd.ttf", 0),
     ("sys-helvetica-bold", "Helvetica Bold (system)", "/System/Library/Fonts/Helvetica.ttc", 1),
     ("sys-helvetica", "Helvetica (system)", "/System/Library/Fonts/Helvetica.ttc", 0),
     ("sys-times", "Times New Roman (system)", "/System/Library/Fonts/Supplemental/Times New Roman.ttf", 0),
@@ -49,6 +51,7 @@ def available() -> dict[str, tuple[str, str, int]]:
     for fid, label, p, idx in SYSTEM_CANDIDATES:
         if fid not in out and os.path.isfile(p):
             out[fid] = (label, p, idx)
+    out.setdefault("xp-bold", ("XP headline (bundled sans fallback)", *out["heros-bold"][1:]))
     if _user_dir and _user_dir.is_dir():
         for f in sorted(_user_dir.iterdir()):
             if f.suffix.lower() in (".ttf", ".otf", ".ttc"):

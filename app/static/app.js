@@ -224,13 +224,13 @@ function onField(path, value) {
 }
 
 function save() {
-  localStorage.setItem(STORE, JSON.stringify({ settings, mediaId, imageDefaults: true }));
+  localStorage.setItem(STORE, JSON.stringify({ settings, mediaId, xpTextDefaults: true, imageDefaults: true }));
   scheduleWorkspaceSave();
 }
 function workspaceSnapshot() {
   let batch = {};
   try { batch = JSON.parse(localStorage.getItem(STORE + "/batch") || "{}"); } catch (_) {}
-  return { settings, mediaId, imageDefaults: true, mode: currentMode, batch };
+  return { settings, mediaId, xpTextDefaults: true, imageDefaults: true, mode: currentMode, batch };
 }
 function scheduleWorkspaceSave() {
   if (!workspaceReady) return;
@@ -741,6 +741,13 @@ $("audioFile").onchange = async e => {
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { saved = {}; }
     saved = st.workspace || saved;
     settings = merge(DEFAULTS, saved.settings || {});
+    if (!saved.xpTextDefaults && saved.settings?.title?.font === "heros-bold") {
+      const legacyRetro = { ...DEFAULTS.retro, enabled: false, pixel: 3 };
+      if (Object.entries(legacyRetro).every(([k, v]) => settings.retro[k] === v)) {
+        settings.title.font = DEFAULTS.title.font;
+        settings.retro = { ...DEFAULTS.retro };
+      }
+    }
     if (!saved.imageDefaults) {
       settings.canvas.layout = "stacked";
       settings.media.fit = "contain";

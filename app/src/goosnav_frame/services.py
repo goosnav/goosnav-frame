@@ -66,6 +66,8 @@ def normalize_workspace(raw: dict, previous: dict | None = None, local: bool = T
     if isinstance(raw.get("settings"), dict):
         out["settings"] = S.normalize(raw["settings"])
         out["imageDefaults"] = True
+    if raw.get("xpTextDefaults") is True:
+        out["xpTextDefaults"] = True
     if "mediaId" in raw:
         mid = raw["mediaId"]
         out["mediaId"] = mid if isinstance(mid, str) and ID_RE.fullmatch(mid) else None

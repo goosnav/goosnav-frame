@@ -2,6 +2,8 @@
 
 Create framed photo and video ads with a top caption and shop link. Launch with **Start Goosnav Frame.command** on macOS (or the matching Windows/Linux launcher).
 
+New work uses a four-pixel, hard-edged text grid with Tahoma Bold on macOS and Windows and a bundled bold sans fallback. The Retro text switch restores smooth lettering.
+
 Photos now default to PNG, with the full image centered between the title and link. Videos default to MP4. Under Layout and media placement, enable **Add image border** for a fixed color, or **Random primary colour** for red, green, blue, turquoise or orange chosen per ad. The width is adjustable. Adding a border is off by default. With it enabled, **Skip existing colored frames** detects continuous colored rectangles even with white padding outside them. This is a heuristic, not a guarantee: switch it off to force a border. Videos are checked once at the trim start. The preview and single export keep the same selected color, and each batch item gets an independent choice that stays constant across video frames; full-frame overlay, crop, scale and offsets remain available. Captions wrap at word boundaries and shrink when needed. Load **Reference ad** under Presets for the supplied example's pixelated type and gray text shadow.
 
 ## Export products, photos and videos
