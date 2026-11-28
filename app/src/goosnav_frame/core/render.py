@@ -97,6 +97,35 @@ def layout(s: dict) -> dict:
                        "ul_off": ul_off, "thick": thick, "top": baseline + bbox[1]}
         bottom_edge = baseline + bbox[1]
 
+    subtitle = s["subtitle"]
+    value = " ".join(subtitle["text"].split())
+    if subtitle["mode"] != "off" and value:
+        face = "sys-times" if "sys-times" in fonts.available() else "termes-regular"
+        width = W - 2 * side
+        size = subtitle["size"]
+        # Fit the words above the link, growing upward for a long script line.
+        while True:
+            font = fonts.get(face, size)
+            rows = [""]
+            for word in value.split():
+                line = (rows[-1] + " " + word).strip()
+                if rows[-1] and font.getlength(line) > width:
+                    rows.append(word)
+                else:
+                    rows[-1] = line
+            if size <= 8 or (len(rows) <= 3 and all(font.getlength(line) <= width for line in rows)):
+                break
+            size -= 1
+        ascent, descent = font.getmetrics()
+        baseline = (bottom_edge - 18 if out["link"] else H - s["link"]["bottom"]) - descent
+        first = baseline - (len(rows) - 1) * (ascent + descent)
+        out["subtitle"] = [
+            dict(text=line, x=(W - font.getlength(line)) / 2, base=first + i * (ascent + descent),
+                 font=face, size=size, color=s["title"]["color"], spacing=0, underline=False,
+                 cursor_h=ascent, outline=0, outline_color=s["title"]["color"])
+            for i, line in enumerate(rows)
+        ]
+        bottom_edge = first - ascent
     if s["canvas"]["layout"] == "overlay":  # media is the whole frame; text sits on top
         out["box"] = (0, 0, W, H)
         return out
@@ -109,7 +138,7 @@ def layout(s: dict) -> dict:
     return out
 
 
-def media_rect(s: dict, lay: dict, mw: int, mh: int) -> tuple[int, int, int, int]:
+def media_rect(s: dict, lay: dict, mw: int, mh: int, video: bool = False) -> tuple[int, int, int, int]:
     """Where the media lands on the canvas: (x, y, w, h); may extend past the box."""
     bx0, by0, bx1, by1 = lay["box"]
     border = min(s["media"]["border"], (bx1-bx0)//4, (by1-by0)//4) if s["media"]["border_enabled"] else 0
@@ -125,6 +154,11 @@ def media_rect(s: dict, lay: dict, mw: int, mh: int) -> tuple[int, int, int, int
     w, h = max(1, int(round(w * k))), max(1, int(round(h * k)))
     x = int(round(bx0 + (bw - w) / 2 + s["media"]["offset_x"]))
     y = int(round(by0 + (bh - h) / 2 + s["media"]["offset_y"]))
+    if video:
+        drop = round(lay["H"] * s["media"]["video_drop"] / 100)
+        if s["canvas"]["layout"] == "stacked":
+            drop = min(drop, max(0, by1 - (y + h) + s["media"]["gap"] - 10))
+        y += drop
     return x, y, w, h
 
 
@@ -139,6 +173,7 @@ def _elements(s: dict, lay: dict) -> list[dict]:
                             size=lay["title"]["size"], color=ts["color"], spacing=ts["letter_spacing"],
                             underline=False, cursor_h=lay["title"]["cap"],
                             outline=ts["outline"], outline_color=ts["outline_color"]))
+    els.extend(lay.get("subtitle", ()))
     if lay["link"]:
         ls = s["link"]
         font = fonts.get(ls["font"], ls["size"])
@@ -158,6 +193,17 @@ def _draw_text(d: ImageDraw.ImageDraw, xy, text, font, fill, spacing, stroke=0, 
     for ch in text:
         d.text((x, y), ch, font=font, fill=fill, anchor="ls", **kw)
         x += font.getlength(ch) + spacing
+
+
+def _headline_flecks(draw, font, text, x, top, scale, color, time, row):
+    for index, fraction in enumerate((.17, .54, .83)):
+        phase = (time / 4 + index / 3 + row * .19) % 1
+        alpha = round(145 * math.sin(math.pi * phase) ** 2)
+        prefix = text[:round(len(text) * fraction)]
+        px = round(x + font.getlength(prefix) + 4 / scale * math.sin(math.tau * phase + index))
+        py = round(top - (3 + phase * 17) / scale)
+        edge = max(0, round(4 / scale) - 1)
+        draw.rectangle((px, py, px + edge, py + edge), fill=hex_rgb(color) + (alpha,))
 
 
 def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray:
@@ -189,6 +235,12 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
         font = fonts.get(e["font"], max(4, round(e["size"] / p)))
         jx, jy = (rng.choice((-1, 0, 0, 1)), rng.choice((-1, 0, 0, 1))) if retro and r["jitter"] else (0, 0)
         lx, ly = e["x"] / p + jx, e["base"] / p + jy
+        if lay["title"] and i < len(lay["title"]["rows"]):
+            if s["motion"]["bounce"]:
+                lift = (1 - math.cos(t * math.tau / 4)) * min(3, e["size"] * .032)
+                ly -= lift / p
+            if s["motion"]["particles"]:
+                _headline_flecks(d, font, text, lx, ly - e["cursor_h"] / p, p, e["color"], t, i)
         width = _line_width(fonts.get(e["font"], e["size"]), text, e["spacing"])
         layers = [(0, hex_rgb(e["color"]))]
         if retro and r["shadow"]:
@@ -313,13 +365,13 @@ def composite_text(canvas: np.ndarray, layer: np.ndarray, s: dict) -> np.ndarray
 
 
 def compose(s: dict, lay: dict, frame: np.ndarray | None, t: float = 0.0, index: int = 0,
-            layer: np.ndarray | None = None) -> np.ndarray:
+            layer: np.ndarray | None = None, *, video: bool = False) -> np.ndarray:
     """Final RGB uint8 frame (H, W, 3)."""
     W, H = lay["W"], lay["H"]
     canvas = np.empty((H, W, 3), np.uint8)
     canvas[:] = hex_rgb(s["canvas"]["background"])
     if frame is not None:
-        rect = media_rect(s, lay, frame.shape[1], frame.shape[0])
+        rect = media_rect(s, lay, frame.shape[1], frame.shape[0], video)
         x, y, w, h = rect
         border = s["media"]["border"] if s["media"]["border_enabled"] else 0
         if border:

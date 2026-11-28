@@ -21,6 +21,8 @@ let plan = { duration: 0, fps: 24 };
 // ------------------------------------------------------------------ field schema
 const FIELDS = {
   "f-title": [
+    ["motion.bounce", "check", "Gentle headline bounce"],
+    ["motion.particles", "check", "Floating headline flecks"],
     ["title.visible", "check", "Show title"],
     ["title.text", "textarea", "Text"],
     ["title.uppercase", "check", "All capitals"],
@@ -33,6 +35,11 @@ const FIELDS = {
     ["title.top", "range", "Top margin", 0, 600, 1],
     ["title.outline", "range", "Outline", 0, 20, 1],
     ["title.outline_color", "color", "Outline colour"],
+  ],
+  "f-subtitle": [
+    ["subtitle.mode", "select", "Subtitle", [["off", "Off"], ["custom", "Write a subtitle"], ["script", "Choose from Goosnav ad scripts"]]],
+    ["subtitle.text", "text", "Custom subtitle"],
+    ["subtitle.size", "range", "Size", 12, 200, 1],
   ],
   "f-link": [
     ["link.visible", "check", "Show link"],
@@ -66,6 +73,7 @@ const FIELDS = {
     ["media.fit", "select", "Fit", [["contain", "Fit inside"], ["cover", "Fill and crop"], ["stretch", "Stretch"]]],
     ["media.scale", "range", "Scale %", 10, 300, 1],
     ["media.offset_x", "range", "Move left/right", -800, 800, 1],
+    ["media.video_drop", "range", "Video drop (% of canvas height)", 0, 10, 0.5],
     ["media.offset_y", "range", "Move up/down", -800, 800, 1],
     ["media.border_enabled", "check", "Add image border"],
     ["media.border_auto_skip", "check", "Skip existing colored frames"],
@@ -94,6 +102,8 @@ const FIELDS = {
   "f-export": [
     ["export.format", "select", "Format", [["auto", "Automatic (photo PNG / video MP4)"], ["mp4", "MP4 video"], ["png", "PNG still (current time)"]]],
     ["export.duration", "number", "Video seconds (0 = source)", 0, 600, 0.1],
+    ["music.start", "range", "Song start (s)", 0, 300, 0.1],
+    ["music.fade", "range", "Song fade-out (s)", 0, 10, 0.1],
     ["music.mode", "select", "Soundtrack", [["source", "Original audio"], ["off", "Silent"], ["track", "Choose one song"], ["random", "Random library song"]]],
     ["export.quality", "select", "Quality", [["high", "High"], ["medium", "Medium"], ["small", "Small file"]]],
     ["export.fps", "number", "Frame rate (0 = source)", 0, 60, 1],
@@ -187,8 +197,14 @@ function fillForm() {
     if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   });
   const photo = settings.export.format === "png";
+  document.querySelector('[data-path="subtitle.text"]').closest("label").hidden = settings.subtitle.mode !== "custom";
+  document.querySelector('[data-path="subtitle.size"]').closest("label").hidden = settings.subtitle.mode === "off";
   for (const path of ["music.mode", "export.duration", "export.fps", "export.quality"]) {
     document.querySelector(`[data-path="${path}"]`).closest("label").hidden = photo;
+  }
+  for (const path of ["music.start", "music.fade"]) {
+    const field = document.querySelector('[data-path="' + path + '"]').closest(".field");
+    field.hidden = photo || !["track", "random"].includes(settings.music.mode);
   }
   $("trackRow").hidden = photo || settings.music.mode !== "track";
   $("trackSelect").value = settings.music.track;
@@ -202,7 +218,7 @@ function onField(path, value) {
   set(settings, path, value);
   if (path === "media.border_random" && value) { settings.media.border_enabled = true; fillForm(); }
   if (path === "canvas.preset" && PRESETS[value]) { settings.canvas.width = PRESETS[value][0]; settings.canvas.height = PRESETS[value][1]; fillForm(); }
-  if (["canvas.preset", "export.format", "music.mode"].includes(path)) fillForm();
+  if (["canvas.preset", "export.format", "music.mode", "subtitle.mode"].includes(path)) fillForm();
   if (path.startsWith("media.trim") || path === "media.image_duration" || path.startsWith("export.")) refreshPlan();
   save(); schedulePreview();
 }

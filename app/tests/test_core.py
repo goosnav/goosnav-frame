@@ -565,3 +565,19 @@ def test_remote_workspace_preserves_host_paths_and_strips_them_from_state(server
     assert app.workspace()['settings']['media_fx']['mode'] == 'crt'
     state = json.loads(_req(base + '/api/state')[1])
     assert 'batchOutput' not in state['workspace']['batch']
+
+
+def test_video_drop_and_stationary_subtitle():
+    settings = S.normalize({"canvas": {"layout": "overlay"}, "subtitle": {"mode": "custom", "text": "Goosnav Brick"}})
+    lay = R.layout(settings)
+    assert R.media_rect(settings, lay, 1080, 1350)[:2] == (0, 0)
+    assert R.media_rect(settings, lay, 1080, 1350, video=True)[:2] == (0, 34)
+    assert lay["subtitle"][0]["base"] < lay["link"]["top"]
+    for effect in ("bounce", "particles"):
+        settings["motion"][effect] = True
+        first = R.text_layer(settings, lay, 0)
+        later = R.text_layer(settings, lay, 1.5)
+        assert not np.array_equal(first[:500], later[:500])
+        assert np.array_equal(first[800:], later[800:])
+        assert S.is_animated(settings) and not settings["retro"]["enabled"]
+        settings["motion"][effect] = False

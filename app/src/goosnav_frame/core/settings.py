@@ -33,6 +33,8 @@ DEFAULTS: dict = {
         "outline": 0,
         "outline_color": "#ffffff",
     },
+    "subtitle": {"mode": "off", "text": "", "size": 46},
+    "motion": {"bounce": False, "particles": False},
     "link": {
         "visible": True,
         "text": "www.goosnav.shop",
@@ -50,6 +52,7 @@ DEFAULTS: dict = {
         "scale": 100,
         "offset_x": 0,
         "offset_y": 0,
+        "video_drop": 2.5,
         "gap": 36,
         "border": 20,
         "border_enabled": False,
@@ -78,7 +81,7 @@ DEFAULTS: dict = {
         "cursor": True,
     },
     "media_fx": {"mode": "none", "pixel": 3, "levels": 32, "strength": 100},
-    "music": {"mode": "source", "track": ""},
+    "music": {"mode": "source", "track": "", "start": 0.0, "fade": 0.0},
     "export": {"duration": 0.0, "format": "auto", "fps": 0, "quality": "high", "time": 0.0},
 }
 
@@ -103,6 +106,12 @@ SCHEMA: dict = {
     "title.top": ("int", (0, 2000)),
     "title.outline": ("int", (0, 40)),
     "title.outline_color": ("color", None),
+    "subtitle.mode": ("enum", ["off", "custom", "script"]),
+    "subtitle.text": ("text", 400),
+    "subtitle.size": ("int", (12, 200)),
+    "motion.bounce": ("bool", None),
+    "motion.particles": ("bool", None),
+    "media.video_drop": ("float", (0.0, 10.0)),
     "link.visible": ("bool", None),
     "link.text": ("text", 200),
     "link.font": ("str", 64),
@@ -146,6 +155,8 @@ SCHEMA: dict = {
     "media_fx.pixel": ("int", (1, 16)),
     "media_fx.levels": ("int", (2, 64)),
     "music.mode": ("enum", ["source", "off", "random", "track"]),
+    "music.start": ("float", (0, 36000)),
+    "music.fade": ("float", (0, 10)),
     "music.track": ("str", 100),
     "export.duration": ("float", (0.0, 600.0)),
     "export.format": ("enum", ["auto", "mp4", "png"]),
@@ -235,4 +246,5 @@ def hex_rgb(color: str) -> tuple[int, int, int]:
 def is_animated(s: dict) -> bool:
     """True when the text layer changes over time."""
     r = s["retro"]
-    return bool(r["enabled"] and (r["jitter"] or r["typewriter"]))
+    return bool(s["title"]["visible"] and any(s["motion"].values())
+                or r["enabled"] and (r["jitter"] or r["typewriter"]))

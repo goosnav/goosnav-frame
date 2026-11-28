@@ -32,6 +32,20 @@ PRIMARY_COLORS = ("#ff0000", "#009b24", "#0000ff", "#40e0d0", "#ff8000")
 
 DEFAULT_CAPTIONS = Path(__file__).resolve().parents[2] / "captions" / "Goosnav_Phrasebook_Curated.txt"
 
+AD_SCRIPTS = DEFAULT_CAPTIONS.with_name("Goosnav_Ad_Scripts.txt")
+
+
+def select_script_subtitle(settings, source):
+    subtitle = settings["subtitle"]
+    if subtitle["mode"] == "script":
+        # A given source and headline keep their choice across preview frames and export.
+        seed = str(source) + "\n" + settings["title"]["text"]
+        lines = B.read_captions([AD_SCRIPTS], False)
+        headline = " ".join(settings["title"]["text"].split()).casefold()
+        choices = [line for line in lines if line.casefold() != headline]
+        subtitle["text"] = random.Random(seed).choice(choices or lines)
+
+
 def export_name(caption: str, fmt: str) -> str:
     base = re.sub(r"[^A-Za-z0-9_-]+", "-", caption).strip("-")[:80] or "ad"
     return f"{base}_{datetime.now().astimezone():%Y%m%d-%H%M%S-%f}.{fmt}"
@@ -457,6 +471,7 @@ class App:
         from PIL import Image
         s = self._border_settings(S.normalize(settings), media_id)
         path = self.resolve(media_id)
+        select_script_subtitle(s, path)
         arr = X.render_still(s, str(path) if path else None, max(0.0, float(t)))
         buf = io.BytesIO()
         Image.fromarray(arr).save(buf, "PNG", compress_level=1)
@@ -470,6 +485,7 @@ class App:
     def start_export(self, settings: dict, media_id: str | None, quick: bool = False) -> Job:
         s = self._border_settings(S.normalize(settings), media_id)
         path = self.resolve(media_id)
+        select_script_subtitle(s, path)
         fmt = "mp4" if quick else s["export"]["format"]
         if fmt == "auto":
             fmt = "mp4" if path and M.probe(path).kind == "video" else "png"
@@ -588,12 +604,14 @@ class App:
             if job.cancel.is_set():
                 raise X.Cancelled()
             item["title"]["text"], item["media"]["border_color"] = title, color
+            select_script_subtitle(item, path)
             out = Path(job.destination) / export_name(title, fmt)
             try:
                 B.render_unique(item, path, out, music, seen, job.cancel, progress)
             except B.DuplicateVisual:
                 continue
-            return {"source": str(path), "caption": title, "music": str(music) if music else None,
+            return {"source": str(path), "caption": title,
+                    "subtitle": item["subtitle"]["text"] if item["subtitle"]["mode"] != "off" else "", "music": str(music) if music else None,
                     "border_color": color if item["media"]["border_enabled"] else None,
                     "output": str(out), "download": f"/api/jobs/{job.id}/files/{out.name}", "error": ""}
         raise B.DuplicateVisual("This ad matches another export. Add captions or change the source.")

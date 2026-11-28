@@ -1,4 +1,12 @@
 #!/bin/sh
 set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+script=$0
+while [ -L "$script" ]; do
+    target=$(readlink "$script")
+    case "$target" in
+        /*) script=$target ;;
+        *) script=$(dirname -- "$script")/$target ;;
+    esac
+done
+root=$(CDPATH= cd -- "$(dirname -- "$script")" && pwd)
 exec uv run --project "$root/app" --locked "$root/app/frame.py" "$@"

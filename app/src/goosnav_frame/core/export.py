@@ -59,7 +59,7 @@ def render_still(s: dict, path: str | None, t: float) -> np.ndarray:
             and s["media"]["border_auto_skip"]):
         detection_frame = M.frame_at(path, plan(s, info)["start"])
     s = borders.prepare(s, detection_frame)
-    return compose(s, layout(s), frame, t, int(t * 24))
+    return compose(s, layout(s), frame, t, int(t * 24), video=bool(path and info.kind == "video"))
 
 
 def export_png(s: dict, path: str | None, out: Path) -> Path:
@@ -118,10 +118,10 @@ def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float],
             t = i / pl["fps"]
             if not animated and (info is None or info.kind == "image"):
                 if cached is None:
-                    cached = compose(s, lay, fr, t, i, static_layer)
+                    cached = compose(s, lay, fr, t, i, static_layer, video=bool(info and info.kind == "video"))
                 out_frame = cached
             else:
-                out_frame = compose(s, lay, fr, t, i, static_layer)
+                out_frame = compose(s, lay, fr, t, i, static_layer, video=bool(info and info.kind == "video"))
             enc.stdin.write(out_frame.tobytes())
             if progress:
                 progress((i + 1) / pl["frames"] * (0.97 if not half else 1.0))
@@ -143,6 +143,8 @@ def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float],
         if audio:
             mux = [M.ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(tmp)]
             if music:
+                if s["music"]["start"]:
+                    mux += ["-ss", str(s["music"]["start"])]
                 mux += ["-protocol_whitelist", "file,pipe", "-f", M.AUDIO_FORMATS[music.suffix.lower()]]
             else:
                 if s["export"]["duration"] and pl["start"] + pl["duration"] > info.duration:
@@ -152,6 +154,9 @@ def export_mp4(s: dict, path: str | None, out: Path, progress: Callable[[float],
             # Remove leading silence only. Preserve rests, and pad short songs through the last frame.
             filters = ("silenceremove=start_periods=1:start_duration=0.015:start_threshold=-55dB,"
                        if music else "") + "apad"
+            if music and s["music"]["fade"]:
+                fade = min(s["music"]["fade"], pl["duration"])
+                filters += f",afade=t=out:st={pl['duration'] - fade}:d={fade}"
             staged = tmp.with_suffix(".mux.mp4")
             try:
                 mux += ["-af", filters, "-t", str(pl["duration"]), "-c:a", "aac", "-b:a", "192k",

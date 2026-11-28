@@ -18,6 +18,15 @@ Click **Export** at the bottom. Each batch saves automatically to a new **goosna
 
 ## Command line
 
+Run `./frame` with no arguments to give every supported image in the current folder a random Goosnav caption and save the results in a timestamped subfolder. You can invoke the launcher by absolute path, via a symlink, or from your PATH. Use `--music-start SECONDS` and `--music-fade SECONDS` to pick a passage and soften its ending. Direct arguments such as `frame photo.jpg --caption "I made this."` also work. The explicit `frame batch` command retains the bundled product workflow.
+
+Video sources sit 2.5% of the canvas height lower by default (about 34 px on 4:5). The Layout control or `--video-drop 0` restores the previous position. Stacked layouts reserve clearance for text. Headline bounce and floating flecks each have an independent checkbox in Title and use the selected typeface at its current resolution. Use `--bounce` and `--particles` on the CLI. In Subtitle above link, choose custom text or a bundled ad-script line from Goosnav Brain. The subtitle uses Times New Roman when installed and bundled Times-compatible TeX Gyre Termes elsewhere. An automatically selected subtitle stays consistent between preview and export for the same source and title.
+
+```sh
+./frame product.mp4 --caption "I made this." --subtitle "Goosnav Brick" --bounce --duration 16 --audio "chictapi - Computer Shop"
+./frame ./photos --auto-subtitle --seed 42
+```
+
 Run from the repository root with uv installed. On macOS and Linux use `./frame`. On Windows use `uv run --project app app/frame.py` followed by the same arguments.
 
 ```sh

@@ -9,12 +9,12 @@ from pathlib import Path
 
 from . import library
 from .core import media
-from .services import App, ServiceError
+from .services import AD_SCRIPTS, App, ServiceError
 from .start import _app_data
 
 
 def parser():
-    root = argparse.ArgumentParser(prog="frame", description="Frame Goosnav products, photos and videos.")
+    root = argparse.ArgumentParser(prog="frame", description="Frame Goosnav products, photos and videos. With no arguments, caption every image in the current folder.")
     commands = root.add_subparsers(dest="command", required=True)
     catalog = commands.add_parser("list", help="List built-in products or soundtrack IDs")
     catalog.add_argument("kind", choices=("products", "music"), default="products", nargs="?")
@@ -41,6 +41,16 @@ def parser():
     batch.add_argument(
         "--audio", metavar="SONG", help="random, off, source, a library ID, song title, or audio file"
     )
+    batch.add_argument("--music-start", type=float, help="Start the selected song at this many seconds")
+    batch.add_argument("--music-fade", type=float, help="Fade the selected song over the final 0–10 seconds")
+    subtitle = batch.add_mutually_exclusive_group()
+    subtitle.add_argument("--subtitle", help="Product name or custom Times New Roman subtitle")
+    subtitle.add_argument("--auto-subtitle", action="store_true", help="Select a subtitle from the bundled ad scripts")
+    subtitle.add_argument("--no-subtitle", action="store_true", help="Hide a preset subtitle")
+    for effect in ("bounce", "particles"):
+        batch.add_argument("--" + effect, action=argparse.BooleanOptionalAction, default=None,
+                           help="Toggle the subtle headline " + effect + " animation")
+    batch.add_argument("--video-drop", type=float, metavar="PERCENT", help="Lower video placement by 0–10 percent of canvas height")
     group = batch.add_mutually_exclusive_group()
     group.add_argument("--caption", help="Use a fixed title")
     group.add_argument(
@@ -69,6 +79,17 @@ def run_batch(args, app):
         if args.preset not in app.presets():
             raise ValueError("Unknown preset: " + args.preset)
         settings = app.presets()[args.preset]
+    if args.subtitle is not None:
+        settings.setdefault("subtitle", {}).update(mode="custom", text=args.subtitle)
+    elif args.auto_subtitle or args.no_subtitle:
+        settings.setdefault("subtitle", {})["mode"] = "script" if args.auto_subtitle else "off"
+    for effect in ("bounce", "particles"):
+        if getattr(args, effect) is not None:
+            settings.setdefault("motion", {})[effect] = getattr(args, effect)
+    if args.video_drop is not None:
+        if not 0 <= args.video_drop <= 10:
+            raise ValueError("Video drop must be between 0 and 10 percent")
+        settings.setdefault("media", {})["video_drop"] = args.video_drop
     export = settings.setdefault("export", {})
     if args.format:
         export["format"] = {"auto": "auto", "photo": "png", "video": "mp4"}[args.format]
@@ -85,7 +106,7 @@ def run_batch(args, app):
     audio = args.audio if args.audio is not None else (None if args.preset or args.settings else "random")
     if audio and export.get("format") != "png":
         if audio in ("source", "off", "random"):
-            settings["music"] = {"mode": audio}
+            settings.setdefault("music", {})["mode"] = audio
         else:
             track = next(
                 (
@@ -101,7 +122,12 @@ def run_batch(args, app):
                     raise ValueError("Unknown song or audio file: " + audio)
                 with p.open("rb") as f:
                     track = app.save_resource("audio", p.name, f, p.stat().st_size)["id"]
-            settings["music"] = {"mode": "track", "track": track}
+            settings.setdefault("music", {}).update(mode="track", track=track)
+    for key, value, limit in (("start", args.music_start, 36000), ("fade", args.music_fade, 10)):
+        if value is not None:
+            if not 0 <= value <= limit:
+                raise ValueError(f"Music {key} must be between 0 and {limit} seconds")
+            settings.setdefault("music", {})[key] = value
     ids = []
     for name in args.asset:
         key = name if name.startswith("model-") else "model-" + name
@@ -162,7 +188,17 @@ def run_batch(args, app):
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    shorthand = not argv or argv[0] not in ("batch", "list", "-h", "--help")
+    args = parser().parse_args(["batch", *argv] if shorthand else argv)
+    if shorthand and args.caption is None and not args.captions:
+        args.captions = [AD_SCRIPTS]
+    if shorthand and not args.inputs and not args.asset:
+        args.inputs = sorted(p for p in Path.cwd().iterdir()
+                             if not p.name.startswith(".") and p.is_file() and p.suffix.lower() in media.IMAGE_EXT)
+        if not args.inputs:
+            print("No supported images in the current folder. Pass a file, folder or --asset.", file=sys.stderr)
+            return 2
     try:
         if args.command == "list":
             rows = (
