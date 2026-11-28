@@ -197,13 +197,15 @@ def _draw_text(d: ImageDraw.ImageDraw, xy, text, font, fill, spacing, stroke=0, 
 
 def _headline_flecks(draw, font, text, x, top, scale, color, time, row):
     for index, fraction in enumerate((.17, .54, .83)):
-        phase = (time / 4 + index / 3 + row * .19) % 1
-        alpha = round(145 * math.sin(math.pi * phase) ** 2)
+        phase = (time / 3.2 + index / 3 + row * .19) % 1
+        alpha = round(175 * math.sin(math.pi * phase) ** 2)
         prefix = text[:round(len(text) * fraction)]
-        px = round(x + font.getlength(prefix) + 4 / scale * math.sin(math.tau * phase + index))
-        py = round(top - (3 + phase * 17) / scale)
+        px = round(x + font.getlength(prefix) + 5 / scale * math.sin(math.tau * phase + index))
+        py = round(top - (3 + phase * 21) / scale)
         edge = max(0, round(4 / scale) - 1)
-        draw.rectangle((px, py, px + edge, py + edge), fill=hex_rgb(color) + (alpha,))
+        # The leading fleck briefly stretches by one pixel on the text grid.
+        tail = max(1, round(3 / scale)) if index == 0 and .3 < phase < .7 else 0
+        draw.rectangle((px, py, px + edge, py + edge + tail), fill=hex_rgb(color) + (alpha,))
 
 
 def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray:
@@ -237,7 +239,7 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
         lx, ly = e["x"] / p + jx, e["base"] / p + jy
         if lay["title"] and i < len(lay["title"]["rows"]):
             if s["motion"]["bounce"]:
-                lift = (1 - math.cos(t * math.tau / 4)) * min(3, e["size"] * .032)
+                lift = (1 - math.cos(t * math.tau / 3.2)) * min(4.5, e["size"] * .047)
                 ly -= lift / p
             if s["motion"]["particles"]:
                 _headline_flecks(d, font, text, lx, ly - e["cursor_h"] / p, p, e["color"], t, i)
