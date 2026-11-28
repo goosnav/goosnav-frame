@@ -34,7 +34,7 @@ DEFAULTS: dict = {
         "outline_color": "#ffffff",
     },
     "subtitle": {"mode": "off", "text": "", "size": 46},
-    "motion": {"bounce": False, "particles": False, "columns": False, "aura_color": "phosphor"},
+    "motion": {"bounce": False, "particles": False, "columns": False, "aura_color": "ink"},
     "link": {
         "visible": True,
         "text": "www.goosnav.shop",
@@ -111,7 +111,7 @@ SCHEMA: dict = {
     "subtitle.size": ("int", (12, 200)),
     "motion.bounce": ("bool", None),
     "motion.columns": ("bool", None),
-    "motion.aura_color": ("enum", ["phosphor", "amber"]),
+    "motion.aura_color": ("enum", ["ink", "ega", "phosphor", "amber"]),
     "motion.particles": ("bool", None),
     "media.video_drop": ("float", (0.0, 10.0)),
     "link.visible": ("bool", None),

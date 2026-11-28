@@ -23,8 +23,8 @@ const FIELDS = {
   "f-title": [
     ["motion.bounce", "check", "Gentle headline bounce"],
     ["motion.columns", "check", "Shift headline columns"],
-    ["motion.particles", "check", "Radiating pixel glow"],
-    ["motion.aura_color", "select", "Glow colour", [["phosphor", "Phosphor green"], ["amber", "Amber heat"]]],
+    ["motion.particles", "check", "Animate headline pixels"],
+    ["motion.aura_color", "select", "Pixel style", [["ink", "Lift off in text colour"], ["ega", "EGA blue / cyan glow"], ["phosphor", "Phosphor green glow"], ["amber", "Amber terminal glow"]]],
     ["title.visible", "check", "Show title"],
     ["title.text", "textarea", "Text"],
     ["title.uppercase", "check", "All capitals"],

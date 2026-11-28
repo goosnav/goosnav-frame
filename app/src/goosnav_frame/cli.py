@@ -51,8 +51,8 @@ def parser():
         batch.add_argument("--" + effect, action=argparse.BooleanOptionalAction, default=None,
                            help="Toggle the subtle headline " + effect + " animation")
     batch.add_argument("--aura", "--particles", dest="particles", action=argparse.BooleanOptionalAction,
-                       default=None, help="Pulse a coarse pixel glow around the headline")
-    batch.add_argument("--aura-color", choices=("phosphor", "amber"), help="Choose the headline glow palette")
+                       default=None, help="Float pixels off the headline or use a coloured glow")
+    batch.add_argument("--aura-color", choices=("ink", "ega", "phosphor", "amber"), help="Choose floating headline ink (default) or a monitor glow palette")
     batch.add_argument("--video-drop", type=float, metavar="PERCENT", help="Lower video placement by 0–10 percent of canvas height")
     group = batch.add_mutually_exclusive_group()
     group.add_argument("--caption", help="Use a fixed title")

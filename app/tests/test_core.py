@@ -586,12 +586,40 @@ def test_video_drop_and_stationary_subtitle(retro):
 
 
 def test_column_motion_preserves_strokes_and_has_independent_offsets():
-    ink = Image.new("RGBA", (96, 48))
-    ink.paste((0, 0, 0, 255), (0, 16, 96, 32))
-    shifted = np.asarray(R._step_columns(ink, 1, .5, 96))[..., 3]
-    assert np.all((shifted > 0).sum(axis=0) == 16)
-    tops = (shifted > 0).argmax(axis=0)
-    assert len(set(tops)) >= 3 and np.all(tops % 4 == 0)
+    ink = Image.new("RGBA", (512, 48))
+    ink.paste((0, 0, 0, 255), (0, 16, 512, 32))
+    extremes = set()
+    for tick in range(24):
+        shifted = np.asarray(R._step_columns(ink, 1, tick / 6, 96))[..., 3]
+        assert np.all((shifted > 0).sum(axis=0) == 16)
+        offsets = (shifted > 0).argmax(axis=0) - 16
+        assert np.mean(offsets == 0) > .6
+        extremes.update(offsets)
+    assert extremes == {-4, 0, 4}
+
+
+def test_floating_ink_lifts_a_full_cell_and_restores_its_source():
+    ink = Image.new("RGBA", (110, 90))
+    colour = (17, 42, 131, 255)
+    ink.paste(colour, (22, 42, 78, 66))
+    # Band zero begins at tick 37, then takes 31 ticks to release its chip.
+    def frame(age):
+        return np.asarray(R._shed_ink(ink, 1, (37 + age) / 12, 96))
+    assert np.array_equal(frame(0), np.asarray(ink))
+    last_top = 42
+    for age in (11, 17, 22, 29):
+        arr = frame(age)
+        ys, xs = np.nonzero(arr[:42, :, 3])
+        assert len(xs) == 64 and np.ptp(xs) == np.ptp(ys) == 7
+        assert ys.min() < last_top
+        last_top = ys.min()
+        assert np.all(arr[ys, xs, :3] == colour[:3])
+        if age < 20:
+            assert np.min(arr[42:50, 22:78, 3]) < 255
+        else:
+            assert np.all(arr[42:66, 22:78, 3] == 255)
+    assert frame(29)[:42, :, 3].max() < frame(17)[:42, :, 3].max()
+    assert np.array_equal(frame(31), np.asarray(ink))
 
 
 def test_glow_spreads_from_ink_in_large_cells_and_loops():
@@ -600,4 +628,4 @@ def test_glow_spreads_from_ink_in_large_cells_and_loops():
     pulse = np.array(R._radiating_glow(ink, 1, .5, "phosphor"))
     assert np.array_equal(pulse, np.asarray(R._radiating_glow(ink, 1, 4.5, "phosphor")))
     assert np.all(pulse[42:80, 46:69] == [0, 0, 0, 255])
-    assert np.any(pulse[24:36, 48:60, 3]) and np.all(pulse[0, :, 3] == 0)
+    assert np.any(pulse[36:40, 44:70, 3]) and np.all(pulse[:36, :, 3] == 0)
