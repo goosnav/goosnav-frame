@@ -22,7 +22,9 @@ let plan = { duration: 0, fps: 24 };
 const FIELDS = {
   "f-title": [
     ["motion.bounce", "check", "Gentle headline bounce"],
-    ["motion.particles", "check", "Floating headline flecks"],
+    ["motion.columns", "check", "Shift headline columns"],
+    ["motion.particles", "check", "Radiating pixel glow"],
+    ["motion.aura_color", "select", "Glow colour", [["phosphor", "Phosphor green"], ["amber", "Amber heat"]]],
     ["title.visible", "check", "Show title"],
     ["title.text", "textarea", "Text"],
     ["title.uppercase", "check", "All capitals"],

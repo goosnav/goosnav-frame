@@ -575,7 +575,7 @@ def test_video_drop_and_stationary_subtitle(retro):
     assert R.media_rect(settings, lay, 1080, 1350)[:2] == (0, 0)
     assert R.media_rect(settings, lay, 1080, 1350, video=True)[:2] == (0, 34)
     assert lay["subtitle"][0]["base"] < lay["link"]["top"]
-    for effect in ("bounce", "particles"):
+    for effect in ("bounce", "particles", "columns"):
         settings["motion"][effect] = True
         first = R.text_layer(settings, lay, 0)
         later = R.text_layer(settings, lay, 1.5)
@@ -583,3 +583,21 @@ def test_video_drop_and_stationary_subtitle(retro):
         assert np.array_equal(first[800:], later[800:])
         assert S.is_animated(settings)
         settings["motion"][effect] = False
+
+
+def test_column_motion_preserves_strokes_and_has_independent_offsets():
+    ink = Image.new("RGBA", (96, 48))
+    ink.paste((0, 0, 0, 255), (0, 16, 96, 32))
+    shifted = np.asarray(R._step_columns(ink, 1, .5, 96))[..., 3]
+    assert np.all((shifted > 0).sum(axis=0) == 16)
+    tops = (shifted > 0).argmax(axis=0)
+    assert len(set(tops)) >= 3 and np.all(tops % 4 == 0)
+
+
+def test_glow_spreads_from_ink_in_large_cells_and_loops():
+    ink = Image.new("RGBA", (120, 120))
+    ink.paste((0, 0, 0, 255), (44, 40, 70, 82))
+    pulse = np.array(R._radiating_glow(ink, 1, .5, "phosphor"))
+    assert np.array_equal(pulse, np.asarray(R._radiating_glow(ink, 1, 4.5, "phosphor")))
+    assert np.all(pulse[42:80, 46:69] == [0, 0, 0, 255])
+    assert np.any(pulse[24:36, 48:60, 3]) and np.all(pulse[0, :, 3] == 0)

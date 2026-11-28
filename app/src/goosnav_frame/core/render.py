@@ -9,7 +9,7 @@ import math
 import random
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from . import fonts
 from .settings import hex_rgb
@@ -195,17 +195,46 @@ def _draw_text(d: ImageDraw.ImageDraw, xy, text, font, fill, spacing, stroke=0, 
         x += font.getlength(ch) + spacing
 
 
-def _headline_flecks(draw, font, text, x, top, scale, color, time, row):
-    for index, fraction in enumerate((.17, .54, .83)):
-        phase = (time / 3.2 + index / 3 + row * .19) % 1
-        alpha = round(175 * math.sin(math.pi * phase) ** 2)
-        prefix = text[:round(len(text) * fraction)]
-        px = round(x + font.getlength(prefix) + 5 / scale * math.sin(math.tau * phase + index))
-        py = round(top - (3 + phase * 21) / scale)
-        edge = max(0, round(4 / scale) - 1)
-        # The leading fleck briefly stretches by one pixel on the text grid.
-        tail = max(1, round(3 / scale)) if index == 0 and .3 < phase < .7 else 0
-        draw.rectangle((px, py, px + edge, py + edge + tail), fill=hex_rgb(color) + (alpha,))
+def _step_columns(ink, scale, time, size):
+    """Translate narrow vertical strips on the native pixel grid."""
+    width = max(1, round(16 / scale))
+    step = max(1, round(4 / scale))
+    phase = math.tau * (math.floor(time * 8) % 32) / 32
+    shifted = Image.new("RGBA", ink.size)
+    for i, x in enumerate(range(0, ink.width, width)):
+        # Two overlapping waves give neighbouring strips different phases.
+        wave = 1.15 * math.sin(phase + i * .72) + .75 * math.sin(phase * 2 - i * 1.61)
+        strip = ink.crop((x, 0, min(x + width, ink.width), ink.height))
+        shifted.paste(strip, (x, round(wave * min(1, size / 92)) * step))
+    return shifted
+
+
+_AURA_PALETTES = {
+    "phosphor": [(0, 0, 0, 0), (153, 206, 78, 37), (172, 235, 73, 98),
+                 (169, 242, 64, 162), (204, 251, 104, 218)],
+    "amber": [(0, 0, 0, 0), (245, 137, 42, 37), (255, 153, 48, 98),
+              (255, 174, 56, 162), (255, 209, 94, 218)],
+}
+
+
+def _radiating_glow(ink, scale, time, palette):
+    """Spread light from the actual strokes on a coarser grid than the text."""
+    cell = max(1, round(12 / scale))
+    cols, rows = math.ceil(ink.width / cell), math.ceil(ink.height / cell)
+    mask = ink.getchannel("A").resize((cols, rows), Image.Resampling.BOX)
+    field = np.asarray(mask.filter(ImageFilter.GaussianBlur(1.05)), dtype=float)
+    y, x = np.ogrid[:rows, :cols]
+    phase = math.tau * time / 4
+    # A travelling pulse changes the contour's radius. Each cell stays tied to the ink.
+    field *= 1.15 + .30 * np.sin(phase + x * .23 - y * .34) + .12 * np.sin(2 * phase - x * .37)
+    # The outer fringe expands by one glow cell as the pulse crests.
+    fringe = np.asarray(mask.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1)), dtype=float)
+    breath = (.5 + .5 * np.sin(phase - x * .18)) ** 2
+    field = np.maximum(field, fringe * breath * .26)
+    levels = np.digitize(field, (10, 27, 55, 91))
+    glow = Image.fromarray(np.asarray(_AURA_PALETTES[palette], dtype=np.uint8)[levels])
+    glow = glow.resize((cols * cell, rows * cell), Image.Resampling.NEAREST).crop((0, 0, *ink.size))
+    return Image.alpha_composite(glow, ink)
 
 
 def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray:
@@ -218,6 +247,13 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
     img = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.fontmode = "1" if (retro and r["aliased"]) else "L"
+    motion = s["motion"]
+    title_fx = lay["title"] and (motion["particles"] or motion["columns"])
+    if title_fx:
+        headline = Image.new("RGBA", img.size)
+        headline_draw = ImageDraw.Draw(headline)
+        headline_draw.fontmode = d.fontmode
+    footer_draw = d
     rng = random.Random(frame * 7919 + 13)
     els = _elements(s, lay)
 
@@ -237,12 +273,12 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
         font = fonts.get(e["font"], max(4, round(e["size"] / p)))
         jx, jy = (rng.choice((-1, 0, 0, 1)), rng.choice((-1, 0, 0, 1))) if retro and r["jitter"] else (0, 0)
         lx, ly = e["x"] / p + jx, e["base"] / p + jy
-        if lay["title"] and i < len(lay["title"]["rows"]):
+        is_title = lay["title"] and i < len(lay["title"]["rows"])
+        d = headline_draw if title_fx and is_title else footer_draw
+        if is_title:
             if s["motion"]["bounce"]:
                 lift = (1 - math.cos(t * math.tau / 3.2)) * min(6, e["size"] * .063)
                 ly -= lift / p
-            if s["motion"]["particles"]:
-                _headline_flecks(d, font, text, lx, ly - e["cursor_h"] / p, p, e["color"], t, i)
         width = _line_width(fonts.get(e["font"], e["size"]), text, e["spacing"])
         layers = [(0, hex_rgb(e["color"]))]
         if retro and r["shadow"]:
@@ -259,6 +295,13 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
             if e["underline"]:
                 d.rectangle([lx + off, ly + off + ul / p, lx + off + width / p,
                              ly + off + (ul + th) / p - 1], fill=col + (255,))
+    if title_fx:
+        if motion["columns"]:
+            headline = _step_columns(headline, p, t, lay["title"]["size"])
+        if motion["particles"]:
+            headline = _radiating_glow(headline, p, t, motion["aura_color"])
+        img = Image.alpha_composite(headline, img)
+        d = ImageDraw.Draw(img)
     if typing and r["cursor"] and cursor and int(t * 2.5) % 2 == 0:
         e, w = cursor
         cx = e["x"] + w + (e["size"] * 0.06 if w else 0)

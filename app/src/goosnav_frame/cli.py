@@ -47,9 +47,12 @@ def parser():
     subtitle.add_argument("--subtitle", help="Product name or custom Times New Roman subtitle")
     subtitle.add_argument("--auto-subtitle", action="store_true", help="Select a subtitle from the bundled ad scripts")
     subtitle.add_argument("--no-subtitle", action="store_true", help="Hide a preset subtitle")
-    for effect in ("bounce", "particles"):
+    for effect in ("bounce", "columns"):
         batch.add_argument("--" + effect, action=argparse.BooleanOptionalAction, default=None,
                            help="Toggle the subtle headline " + effect + " animation")
+    batch.add_argument("--aura", "--particles", dest="particles", action=argparse.BooleanOptionalAction,
+                       default=None, help="Pulse a coarse pixel glow around the headline")
+    batch.add_argument("--aura-color", choices=("phosphor", "amber"), help="Choose the headline glow palette")
     batch.add_argument("--video-drop", type=float, metavar="PERCENT", help="Lower video placement by 0–10 percent of canvas height")
     group = batch.add_mutually_exclusive_group()
     group.add_argument("--caption", help="Use a fixed title")
@@ -83,7 +86,9 @@ def run_batch(args, app):
         settings.setdefault("subtitle", {}).update(mode="custom", text=args.subtitle)
     elif args.auto_subtitle or args.no_subtitle:
         settings.setdefault("subtitle", {})["mode"] = "script" if args.auto_subtitle else "off"
-    for effect in ("bounce", "particles"):
+    if args.aura_color:
+        settings.setdefault("motion", {})["aura_color"] = args.aura_color
+    for effect in ("bounce", "particles", "columns"):
         if getattr(args, effect) is not None:
             settings.setdefault("motion", {})[effect] = getattr(args, effect)
     if args.video_drop is not None:
