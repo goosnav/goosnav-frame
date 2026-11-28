@@ -575,7 +575,7 @@ def test_video_drop_and_stationary_subtitle(retro):
     assert R.media_rect(settings, lay, 1080, 1350)[:2] == (0, 0)
     assert R.media_rect(settings, lay, 1080, 1350, video=True)[:2] == (0, 34)
     assert lay["subtitle"][0]["base"] < lay["link"]["top"]
-    for effect in ("bounce", "particles", "columns"):
+    for effect in ("bounce", "particles", "columns", "shine"):
         settings["motion"][effect] = True
         first = R.text_layer(settings, lay, 0)
         later = R.text_layer(settings, lay, 1.5)
@@ -598,28 +598,43 @@ def test_column_motion_preserves_strokes_and_has_independent_offsets():
     assert extremes == {-4, 0, 4}
 
 
-def test_floating_ink_lifts_a_full_cell_and_restores_its_source():
-    ink = Image.new("RGBA", (110, 90))
+def test_radial_decay_releases_full_ink_cells_on_every_side():
+    ink = Image.new("RGBA", (176, 176))
     colour = (17, 42, 131, 255)
-    ink.paste(colour, (22, 42, 78, 66))
-    # Band zero begins at tick 37, then takes 31 ticks to release its chip.
-    def frame(age):
-        return np.asarray(R._shed_ink(ink, 1, (37 + age) / 12, 96))
-    assert np.array_equal(frame(0), np.asarray(ink))
-    last_top = 42
-    for age in (11, 17, 22, 29):
-        arr = frame(age)
-        ys, xs = np.nonzero(arr[:42, :, 3])
-        assert len(xs) == 64 and np.ptp(xs) == np.ptp(ys) == 7
-        assert ys.min() < last_top
-        last_top = ys.min()
-        assert np.all(arr[ys, xs, :3] == colour[:3])
-        if age < 20:
-            assert np.min(arr[42:50, 22:78, 3]) < 255
-        else:
-            assert np.all(arr[42:66, 22:78, 3] == 255)
-    assert frame(29)[:42, :, 3].max() < frame(17)[:42, :, 3].max()
-    assert np.array_equal(frame(31), np.asarray(ink))
+    ink.paste(colour, (56, 56, 120, 120))
+    samples = []
+    for tick in range(96):
+        arr = np.asarray(R._shed_ink(ink, 1, tick / 12, 96))
+        samples.append(arr[..., 3])
+        assert np.all(arr[arr[..., 3] > 0, :3] == colour[:3])
+    # Witness a whole detached 8x8 chip in every octant over the loop.
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx == dy == 0:
+                continue
+            regions = {-1: slice(0, 54), 0: slice(56, 120), 1: slice(122, None)}
+            assert max(np.count_nonzero(a[regions[dy], regions[dx]]) for a in samples) >= 64
+    history = np.stack(samples)[:, 56:120, 56:120]
+    assert np.any(history == 0) and np.all(history.max(axis=0) == 255)
+    assert any(np.any((a > 0) & (a < 255)) for a in samples)
+    assert np.array_equal(samples[0], np.asarray(R._shed_ink(ink, 1, 8, 96))[..., 3])
+
+
+@pytest.mark.parametrize("colour", [(0, 0, 0), (32, 61, 170), (255, 255, 255)])
+def test_shine_crosses_ink_and_preserves_alpha(colour):
+    ink = Image.new("RGBA", (320, 72))
+    ink.paste((*colour, 187), (20, 20, 300, 50))
+    src = np.asarray(ink)
+    positions = []
+    for t in (.6, 1.2, 1.8):
+        lit = np.asarray(R._shine(ink, 1, t, 96))
+        assert np.array_equal(lit[..., 3], src[..., 3])
+        delta = np.any(lit[..., :3] != src[..., :3], axis=2)
+        ys, xs = np.nonzero(delta)
+        assert len(xs) and np.ptp(xs) < 70 and ys.min() >= 20
+        positions.append(xs.mean())
+    assert np.all(np.diff(positions) > 60)
+    assert np.array_equal(np.asarray(R._shine(ink, 1, 3, 96)), src)
 
 
 def test_glow_spreads_from_ink_in_large_cells_and_loops():
@@ -629,3 +644,8 @@ def test_glow_spreads_from_ink_in_large_cells_and_loops():
     assert np.array_equal(pulse, np.asarray(R._radiating_glow(ink, 1, 4.5, "phosphor")))
     assert np.all(pulse[42:80, 46:69] == [0, 0, 0, 255])
     assert np.any(pulse[36:40, 44:70, 3]) and np.all(pulse[:36, :, 3] == 0)
+
+    wide = np.asarray(R._radiating_glow(ink, 1, .5, "phosphor", "wide"))
+    assert np.any(wide[:36, :, 3])
+    assert np.count_nonzero(wide[..., 3]) > np.count_nonzero(pulse[..., 3])
+    assert np.all(wide[42:80, 46:69] == [0, 0, 0, 255])

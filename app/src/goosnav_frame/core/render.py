@@ -212,8 +212,8 @@ def _step_columns(ink, scale, time, size):
     return shifted
 
 
-def _shed_ink(ink, scale, time, size):
-    """Lift square pieces from exposed strokes, then let the missing ink return."""
+def _shed_ink(ink, scale, time, size, face=None):
+    """Shed ink from exposed stroke edges in a balanced ring of directions."""
     bounds = ink.getbbox()
     if not bounds:
         return ink
@@ -222,37 +222,61 @@ def _shed_ink(ink, scale, time, size):
     cols, rows = math.ceil((right - left) / cell), math.ceil((bottom - top) / cell)
     mask = ink.getchannel("A").crop((left, top, left + cols * cell, top + rows * cell))
     coverage = np.asarray(mask.resize((cols, rows), Image.Resampling.BOX))
-    above = np.pad(coverage, ((1, 0), (0, 0)))[:-1]
-    ys, xs = np.nonzero((coverage >= 248) & (above < 24))
-    result = ink.copy()
-    # Give each stretch of lettering its own release time and source cell.
-    span = max(1, round(136 / (scale * cell)))
+    padded = np.pad(coverage, 2)
+    solid = coverage >= 248
+    # Cycle through opposing compass points; launch only from an edge facing
+    # that direction. Prefer a clear path through the next two cells of space.
+    directions = ((1, 0), (1, 1), (0, 1), (-1, 1),
+                  (-1, 0), (-1, -1), (0, -1), (1, -1))
+    origins = []
+    for dx, dy in directions:
+        near = padded[2+dy:2+dy+rows, 2+dx:2+dx+cols]
+        far = padded[2+2*dy:2+2*dy+rows, 2+2*dx:2+2*dx+cols]
+        edge = solid & (near < 24)
+        if dx and dy:
+            side = padded[2:2+rows, 2+dx:2+dx+cols]
+            end = padded[2+dy:2+dy+rows, 2:2+cols]
+            corners = edge & (side < 24) & (end < 24)
+            if corners.any():
+                edge = corners
+        ys, xs = np.nonzero(edge)
+        origins.append((ys, xs, far[ys, xs] < 24))
+    face = ink if face is None else face
+    result = face.copy()
+    lanes = max(4, math.ceil((right - left) * scale / 86))
     tick = math.floor(time * 12)
-    for band, start in enumerate(range(0, cols, span)):
-        cycle, age = divmod(tick + (band * 29 + 11) % 48, 48)
+    for lane in range(lanes):
+        cycle, age = divmod(tick + (lane * 29 + 11) % 48, 48)
         if age >= 31:
             continue
-        sites = np.flatnonzero((xs >= start) & (xs < start + span))
+        direction = (lane * 3 + (cycle % 2) * 4) % 8
+        ys, xs, clear = origins[direction]
+        if not xs.size:
+            continue
+        center = (lane + .5) * cols / lanes
+        distance = np.abs(xs + .5 - center)
+        # For long solid strokes the nearest exposed side may be outside the lane.
+        local = distance <= max(cols / lanes / 2, distance.min())
+        sites = np.flatnonzero(local & clear)
         if not sites.size:
-            continue
-        site = sites[(band * 37 + (cycle % 2) * 17) % sites.size]
+            sites = np.flatnonzero(local)
+        site = sites[(lane * 37 + (cycle % 2) * 17) % sites.size]
         x, y = left + int(xs[site]) * cell, top + int(ys[site]) * cell
-        # Keep the fragment at full size through its last visible frame.
-        progress = age / 30
-        rise = round((.3 * progress + .7 * progress ** 1.2) * 3.75 * cell)
-        if not rise:
+        dx, dy = directions[direction]
+        travel = 3.75 * cell * (age / 30) ** 1.12 / math.hypot(dx, dy)
+        offset_x, offset_y = round(dx * travel), round(dy * travel)
+        if not (offset_x or offset_y):
             continue
-        drift = round((1 if band % 2 else -1) * cell * progress ** 1.5)
         box = (x, y, x + cell, y + cell)
         restore = min(1, max(0, (age - 10) / 10))
-        patch = ink.crop(box)
         if restore < 1:
+            patch = face.crop(box)
             patch.putalpha(patch.getchannel("A").point(lambda a: round(a * restore)))
             result.paste(patch, box)
         colour = ink.getpixel((x + cell // 2, y + cell // 2))[:3]
         opacity = 255 if age < 17 else (208, 160, 112, 64, 24)[min(4, (age - 17) // 3)]
         chip = Image.new("RGBA", (cell, cell), (*colour, opacity))
-        result.alpha_composite(chip, dest=(x + drift, y - rise))
+        result.alpha_composite(chip, dest=(x + offset_x, y + offset_y))
     return result
 
 
@@ -266,7 +290,18 @@ _AURA_PALETTES = {
 }
 
 
-def _radiating_glow(ink, scale, time, palette):
+# The wide highlight uses the original soft-edged phosphor and amber ramps.
+_WIDE_PALETTES = {
+    "phosphor": [(0, 0, 0, 0), (153, 206, 78, 37), (172, 235, 73, 98),
+                 (169, 242, 64, 162), (204, 251, 104, 218)],
+    "amber": [(0, 0, 0, 0), (245, 137, 42, 37), (255, 153, 48, 98),
+              (255, 174, 56, 162), (255, 209, 94, 218)],
+    "ega": [(0, 0, 0, 0), (0, 0, 170, 37), (0, 0, 255, 98),
+            (0, 170, 170, 162), (0, 255, 255, 218)],
+}
+
+
+def _radiating_glow(ink, scale, time, palette, spread="tight"):
     """Spread light from the actual strokes on a coarser grid than the text."""
     cell = max(1, round(12 / scale))
     cols, rows = math.ceil(ink.width / cell), math.ceil(ink.height / cell)
@@ -280,17 +315,44 @@ def _radiating_glow(ink, scale, time, palette):
     fringe = np.asarray(mask.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1)), dtype=float)
     breath = (.5 + .5 * np.sin(phase - x * .18)) ** 2
     field = np.maximum(field, fringe * breath * .26)
-    # Pass the pulse through short stretches of the outline. Leave paper
-    # showing between bright accents and inside the counters of small letters.
-    gate = .5 + .5 * np.sin(phase + x * .42 + y * .21)
-    levels = np.digitize(field * gate, (20, 41, 65, 90))
-    glow = Image.fromarray(np.asarray(_AURA_PALETTES[palette], dtype=np.uint8)[levels])
+    if spread == "wide":
+        levels = np.digitize(field, (10, 27, 55, 91))
+        colours = _WIDE_PALETTES[palette]
+    else:
+        gate = .5 + .5 * np.sin(phase + x * .42 + y * .21)
+        levels = np.digitize(field * gate, (20, 41, 65, 90))
+        colours = _AURA_PALETTES[palette]
+    glow = Image.fromarray(np.asarray(colours, dtype=np.uint8)[levels])
     glow = glow.resize((cols * cell, rows * cell), Image.Resampling.NEAREST).crop((0, 0, *ink.size))
-    # A tight contour keeps large saturated cells from filling entire words.
-    radius = max(1, round(4 / scale))
-    reach = ink.getchannel("A").filter(ImageFilter.MaxFilter(2 * radius + 1))
-    glow.putalpha(Image.fromarray(np.minimum(np.asarray(glow.getchannel("A")), np.asarray(reach))))
+    if spread == "tight":
+        radius = max(1, round(4 / scale))
+        reach = ink.getchannel("A").filter(ImageFilter.MaxFilter(2 * radius + 1))
+        glow.putalpha(Image.fromarray(np.minimum(np.asarray(glow.getchannel("A")), np.asarray(reach))))
     return Image.alpha_composite(glow, ink)
+
+
+def _shine(ink, scale, time, size):
+    """Sweep a narrow, stepped reflection across the face of the letters."""
+    phase = (time % 4) / 2.4
+    bounds = ink.getbbox()
+    if phase >= 1 or not bounds:
+        return ink
+    face = np.array(ink.crop(bounds))
+    h, w = face.shape[:2]
+    y, x = np.ogrid[:h, :w]
+    width = max(2, .23 * size / scale)
+    center = -width + phase * (w + .33 * h + 2 * width)
+    distance = np.abs(x + .33 * y - center) / width
+    # Three flat steps keep the highlight crisp on the XP pixel grid.
+    strength = np.select([distance < .17, distance < .49, distance < 1],
+                         [.34, .19, .08], default=0)[..., None]
+    rgb = face[..., :3].astype(np.float32)
+    # Pale letters catch a silver reflection, dark letters catch light.
+    target = np.where(rgb.mean(axis=2, keepdims=True) > 192, 145, 255)
+    face[..., :3] = np.rint(rgb + strength * (target - rgb)).astype(np.uint8)
+    result = ink.copy()
+    result.paste(Image.fromarray(face), bounds)
+    return result
 
 
 def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray:
@@ -304,7 +366,7 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
     d = ImageDraw.Draw(img)
     d.fontmode = "1" if (retro and r["aliased"]) else "L"
     motion = s["motion"]
-    title_fx = lay["title"] and (motion["particles"] or motion["columns"])
+    title_fx = lay["title"] and (motion["particles"] or motion["columns"] or motion["shine"])
     if title_fx:
         headline = Image.new("RGBA", img.size)
         headline_draw = ImageDraw.Draw(headline)
@@ -352,13 +414,16 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
                 d.rectangle([lx + off, ly + off + ul / p, lx + off + width / p,
                              ly + off + (ul + th) / p - 1], fill=col + (255,))
     if title_fx:
+        source = headline
+        if motion["shine"]:
+            headline = _shine(source, p, t, lay["title"]["size"])
         colour = motion["aura_color"]
         if motion["particles"] and colour == "ink":
-            headline = _shed_ink(headline, p, t, lay["title"]["size"])
+            headline = _shed_ink(source, p, t, lay["title"]["size"], face=headline)
         if motion["columns"]:
             headline = _step_columns(headline, p, t, lay["title"]["size"])
         if motion["particles"] and colour != "ink":
-            headline = _radiating_glow(headline, p, t, colour)
+            headline = _radiating_glow(headline, p, t, colour, motion["aura_spread"])
         img = Image.alpha_composite(headline, img)
         d = ImageDraw.Draw(img)
     if typing and r["cursor"] and cursor and int(t * 2.5) % 2 == 0:

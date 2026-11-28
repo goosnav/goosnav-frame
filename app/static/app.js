@@ -23,8 +23,10 @@ const FIELDS = {
   "f-title": [
     ["motion.bounce", "check", "Gentle headline bounce"],
     ["motion.columns", "check", "Shift headline columns"],
+    ["motion.shine", "check", "Sweep a subtle shine across letters"],
     ["motion.particles", "check", "Animate headline pixels"],
-    ["motion.aura_color", "select", "Pixel style", [["ink", "Lift off in text colour"], ["ega", "EGA blue / cyan glow"], ["phosphor", "Phosphor green glow"], ["amber", "Amber terminal glow"]]],
+    ["motion.aura_color", "select", "Pixel style", [["ink", "Radial decay in text colour"], ["ega", "EGA blue / cyan glow"], ["phosphor", "Phosphor green glow"], ["amber", "Amber terminal glow"]]],
+    ["motion.aura_spread", "select", "Glow spread", [["tight", "Tight contour"], ["wide", "Wide highlight"]]],
     ["title.visible", "check", "Show title"],
     ["title.text", "textarea", "Text"],
     ["title.uppercase", "check", "All capitals"],
@@ -199,6 +201,8 @@ function fillForm() {
     if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   });
   const photo = settings.export.format === "png";
+  document.querySelector('[data-path="motion.aura_spread"]').closest("label").hidden =
+    !settings.motion.particles || settings.motion.aura_color === "ink";
   document.querySelector('[data-path="subtitle.text"]').closest("label").hidden = settings.subtitle.mode !== "custom";
   document.querySelector('[data-path="subtitle.size"]').closest("label").hidden = settings.subtitle.mode === "off";
   for (const path of ["music.mode", "export.duration", "export.fps", "export.quality"]) {
@@ -220,7 +224,7 @@ function onField(path, value) {
   set(settings, path, value);
   if (path === "media.border_random" && value) { settings.media.border_enabled = true; fillForm(); }
   if (path === "canvas.preset" && PRESETS[value]) { settings.canvas.width = PRESETS[value][0]; settings.canvas.height = PRESETS[value][1]; fillForm(); }
-  if (["canvas.preset", "export.format", "music.mode", "subtitle.mode"].includes(path)) fillForm();
+  if (["canvas.preset", "export.format", "music.mode", "subtitle.mode", "motion.particles", "motion.aura_color"].includes(path)) fillForm();
   if (path.startsWith("media.trim") || path === "media.image_duration" || path.startsWith("export.")) refreshPlan();
   save(); schedulePreview();
 }

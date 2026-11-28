@@ -34,7 +34,8 @@ DEFAULTS: dict = {
         "outline_color": "#ffffff",
     },
     "subtitle": {"mode": "off", "text": "", "size": 46},
-    "motion": {"bounce": False, "particles": False, "columns": False, "aura_color": "ink"},
+    "motion": {"bounce": False, "particles": False, "columns": False, "shine": False,
+               "aura_color": "ink", "aura_spread": "tight"},
     "link": {
         "visible": True,
         "text": "www.goosnav.shop",
@@ -110,6 +111,8 @@ SCHEMA: dict = {
     "subtitle.text": ("text", 400),
     "subtitle.size": ("int", (12, 200)),
     "motion.bounce": ("bool", None),
+    "motion.shine": ("bool", None),
+    "motion.aura_spread": ("enum", ["tight", "wide"]),
     "motion.columns": ("bool", None),
     "motion.aura_color": ("enum", ["ink", "ega", "phosphor", "amber"]),
     "motion.particles": ("bool", None),
@@ -248,5 +251,5 @@ def hex_rgb(color: str) -> tuple[int, int, int]:
 def is_animated(s: dict) -> bool:
     """True when the text layer changes over time."""
     r = s["retro"]
-    return bool(s["title"]["visible"] and any(s["motion"][key] for key in ("bounce", "particles", "columns"))
+    return bool(s["title"]["visible"] and any(s["motion"][key] for key in ("bounce", "particles", "columns", "shine"))
                 or r["enabled"] and (r["jitter"] or r["typewriter"]))
