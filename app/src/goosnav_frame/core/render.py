@@ -239,7 +239,7 @@ def text_layer(s: dict, lay: dict, t: float = 0.0, frame: int = 0) -> np.ndarray
         lx, ly = e["x"] / p + jx, e["base"] / p + jy
         if lay["title"] and i < len(lay["title"]["rows"]):
             if s["motion"]["bounce"]:
-                lift = (1 - math.cos(t * math.tau / 3.2)) * min(4.5, e["size"] * .047)
+                lift = (1 - math.cos(t * math.tau / 3.2)) * min(6, e["size"] * .063)
                 ly -= lift / p
             if s["motion"]["particles"]:
                 _headline_flecks(d, font, text, lx, ly - e["cursor_h"] / p, p, e["color"], t, i)
