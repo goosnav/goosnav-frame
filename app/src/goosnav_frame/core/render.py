@@ -243,13 +243,19 @@ def _shed_ink(ink, scale, time, size, face=None):
         origins.append((ys, xs, far[ys, xs] < 24))
     face = ink if face is None else face
     result = face.copy()
-    lanes = max(4, math.ceil((right - left) * scale / 86))
+    # Give even a short word every direction within a four-second pass.
+    # Pair opposing releases in time, but originate them on different strokes.
+    pairs = max(4, math.ceil((right - left) * scale / 132))
+    lanes = 2 * pairs
     tick = math.floor(time * 12)
     for lane in range(lanes):
-        cycle, age = divmod(tick + (lane * 29 + 11) % 48, 48)
+        axis = lane % pairs
+        opposite = lane // pairs
+        phase = (axis * 13 + opposite * 3 + 11) % 48
+        cycle, age = divmod(tick + phase, 48)
         if age >= 31:
             continue
-        direction = (lane * 3 + (cycle % 2) * 4) % 8
+        direction = (axis * 3 + opposite * 4 + (cycle % 2) * 4) % 8
         ys, xs, clear = origins[direction]
         if not xs.size:
             continue

@@ -603,11 +603,11 @@ def test_radial_decay_releases_full_ink_cells_on_every_side():
     colour = (17, 42, 131, 255)
     ink.paste(colour, (56, 56, 120, 120))
     samples = []
-    for tick in range(96):
+    for tick in range(48):
         arr = np.asarray(R._shed_ink(ink, 1, tick / 12, 96))
         samples.append(arr[..., 3])
         assert np.all(arr[arr[..., 3] > 0, :3] == colour[:3])
-    # Witness a whole detached 8x8 chip in every octant over the loop.
+    # Even a short title must shed in every octant during the first four seconds.
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             if dx == dy == 0:
